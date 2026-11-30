@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { SITE_ORIGIN, SITE_SECTIONS, publicSiteGuide, trustedSiteGuide } from '../src/lib/siteGuide.mjs';
-import { BUILT_IN_GUIDE, VOICE_TARGETS, cleanVoiceGuide, liveConfig, showsInPlace, voiceGuide } from '../src/lib/voice/protocol.mjs';
+import { BUILT_IN_GUIDE, VOICE_NOTICE_PREFIX, VOICE_SECTION_WORDS, VOICE_TARGETS, announcedSection, cleanVoiceGuide, liveConfig, showsInPlace, voiceGuide, voiceSectionNotice } from '../src/lib/voice/protocol.mjs';
 import { createGuideLoader } from '../src/lib/voice/publicGuide.mjs';
 import handler from '../pages/api/site/guide.js';
 
@@ -81,7 +81,7 @@ test('the call is told what each section holds and what showing one does', () =>
   assert.match(text, /"target":"background","label":"My Background","covers":"Education and work history/);
   assert.match(text, /shown means the page has already moved there/);
   assert.match(text, /offered_waiting_for_user means a button was offered/);
-  assert.match(text, /never that anything else happened/);
+  assert.match(text, /Never say the page moved unless the result says shown/);
   assert.deepEqual(liveConfig(page).tools[0].functionDeclarations[2].parameters.properties.target.enum, Object.keys(VOICE_TARGETS));
   // Whatever arrives as a guide, a call can only be given destinations this build knows.
   assert.deepEqual(cleanVoiceGuide({ sections: [{ target: 'admin', covers: 'x' }, { target: 'projects', label: 'Hacked', covers: 'x'.repeat(900) }] }),
@@ -109,4 +109,55 @@ test('the guide comes from the MCP tool when it answers, and from this build whe
   assert.equal(await slow(), BUILT_IN_GUIDE, 'a call never waits long for the guide');
   const empty = createGuideLoader({ read: async () => ({ source: 'MCP', sections: [] }) });
   assert.equal(await empty(), BUILT_IN_GUIDE);
+});
+
+test('an announced section is recognised only when he says he is going to exactly one', () => {
+  const all = Object.keys(VOICE_TARGETS);
+  assert.deepEqual(Object.keys(VOICE_SECTION_WORDS).sort(), [...all].sort(), 'every destination has spoken names');
+  const cases = [
+    // The two sentences of the call that went nowhere on 29 Nov 2026.
+    ['好的，那我们先看看他的项目部分。', 'projects'],
+    ['好，那我带你看看项目部分。', 'projects'],
+    ['Sure, let me show you his projects.', 'projects'],
+    ["Let's head to the contact section.", 'contact'],
+    ['接下来我们去看他的教育背景。', 'background'],
+    ['我们来看看他的博客文章。', 'articles'],
+    ['Okay, taking you to the real-time data dashboard.', 'dashboard'],
+    ['OK, I WILL SHOW YOU THE ABOUT SECTION.', 'about'],
+    // Offers, questions, two sections at once, and plain answers move nothing.
+    ['你好，我是 Mr. Pot。我有点紧张，不过我可以带你看看郭育奇的项目和背景。', null],
+    ['你想先了解学历还是项目？', null],
+    ['他的项目包括作品集平台，想看看吗？', null],
+    ['Would you like me to show you his projects?', null],
+    ["Hi, I'm Mr. Pot, Yuqi's AI portfolio guide. What would you like to explore?", null],
+    ['He studied at Syracuse University.', null],
+    ['这里是项目部分，有作品集平台和开源贡献。', null],
+    ['好的，我带你看看。', null],
+    ['Let me show you the projector.', null],
+    ['', null], [null, null], [42, null],
+  ];
+  for (const [said, target] of cases) assert.equal(announcedSection(said, all), target, String(said));
+  // Only destinations this call may use, and only ones this build knows.
+  assert.equal(announcedSection('好，那我带你看看项目部分。', ['background', 'contact']), null);
+  assert.equal(announcedSection('好，那我带你看看项目部分。', new Set(['projects'])), 'projects');
+  assert.equal(announcedSection('Let me show you the admin section.', ['admin', ...all]), null);
+  assert.equal(announcedSection('好，那我带你看看项目部分。', null), null);
+});
+
+test('the page notice is the relay\'s own text and says only what happened', () => {
+  const shown = voiceSectionNotice({ status: 'shown', label: 'Projects', covers: 'Selected projects with their stack.' }).clientContent;
+  assert.deepEqual([shown.turnComplete, shown.turns.length, shown.turns[0].role], [true, 1, 'user']);
+  const text = shown.turns[0].parts[0].text;
+  assert.ok(text.startsWith(VOICE_NOTICE_PREFIX) && text.length < 500);
+  assert.match(text, /^\[Page notice from the site, not the visitor speaking\] The page has just moved to the section "Projects"\. It holds: Selected projects with their stack\. In the visitor's language, introduce/);
+  assert.match(text, /Do not call navigate_section for it\.$/);
+  const offered = voiceSectionNotice({ status: 'offered_waiting_for_user', label: 'Contact', covers: 'ignored' }).clientContent.turns[0].parts[0].text;
+  assert.match(offered, /A button to open the section "Contact" was offered; the page has not moved\./);
+  assert.doesNotMatch(offered, /has just moved/);
+  // Tool first: the instruction no longer asks for speech and the tool at the same moment.
+  const instructions = liveConfig({ path: '/', text: '' }, { status: 'EVIDENCE_FOUND' }).systemInstruction.parts[0].text;
+  assert.match(instructions, /it is the only thing that moves the page: saying that you will show something moves nothing/);
+  assert.match(instructions, /call navigate_section first, before you say anything about that section/);
+  assert.match(instructions, /After shown, introduce that section in one or two short sentences/);
+  assert.match(instructions, /Never say the page moved unless the result says shown/);
 });

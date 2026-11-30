@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import WebSocket from 'ws';
-import { voiceGreeting } from '../../src/lib/voice/protocol.mjs';
+import { VOICE_NOTICE_PREFIX, voiceGreeting } from '../../src/lib/voice/protocol.mjs';
 import { QWEN_MODEL, qwenSetup } from '../../src/lib/voice/qwenProtocol.mjs';
 
 const MODELS = new Set([QWEN_MODEL, 'qwen3.5-omni-flash-realtime', 'qwen3.5-omni-plus-realtime']);
@@ -17,7 +17,7 @@ export function qwenConfiguration(env = process.env) {
   return { configured: Boolean(env.QWEN_LIVE_API_KEY && endpoint), model, endpoint };
 }
 
-export function createQwenConnection({ env = process.env, page, profile, guide,
+export function createQwenConnection({ env = process.env, page, profile, guide, now = Date.now,
   connect = (url, options) => new WebSocket(url, options) } = {}) {
   const config = qwenConfiguration(env);
   if (!config.configured) throw new Error('Qwen voice is not configured.');
@@ -25,6 +25,8 @@ export function createQwenConnection({ env = process.env, page, profile, guide,
   const responses = new Map(), calls = new Map(), eventIds = new Set(), inputCaptions = new Map();
   let upstream, closed = false, failed = false, opened = false, setupSent = false, ready = false, greetingSent = false;
   let currentResponse, inputTurn = 0;
+  // Whether the model is answering right now, and when the visitor last began to speak.
+  let answering = false, heardAt = -Infinity;
   Object.defineProperties(connection, {
     readyState: { get: () => closed ? WebSocket.CLOSED : upstream?.readyState ?? WebSocket.CONNECTING },
     bufferedAmount: { get: () => upstream?.bufferedAmount ?? 0 },
@@ -106,12 +108,20 @@ export function createQwenConnection({ env = process.env, page, profile, guide,
       if (message.clientContent) {
         const content = message.clientContent;
         const text = content.turns?.[0]?.parts?.[0]?.text;
+        const greeting = text === voiceGreeting().clientContent.turns[0].parts[0].text;
+        // The relay's own two texts: the greeting, and a notice that the page now shows a section.
+        const notice = !greeting && typeof text === 'string' && text.startsWith(VOICE_NOTICE_PREFIX) && text.length <= 800;
         if (content.turnComplete !== true || content.turns?.length !== 1 || content.turns[0].role !== 'user'
-          || content.turns[0].parts?.length !== 1 || text !== voiceGreeting().clientContent.turns[0].parts[0].text) {
-          throw new Error('Only the server greeting is supported.');
+          || content.turns[0].parts?.length !== 1 || (!greeting && !notice)) {
+          throw new Error('Only the relay\'s greeting and page notice are supported.');
         }
-        if (greetingSent) return;
-        greetingSent = true;
+        if (greeting) {
+          if (greetingSent) return;
+          greetingSent = true;
+        // A notice asks for one more answer. It is dropped, not queued, while an answer is being
+        // generated or the visitor has just begun to speak: their turn comes first.
+        } else if (!greetingSent || answering || now() - heardAt < 8000) return;
+        answering = true;
         send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
         send({ type: 'response.create' });
       } else if (message.realtimeInput?.audio) {
@@ -155,7 +165,7 @@ export function createQwenConnection({ env = process.env, page, profile, guide,
       }
       if (!ready) return;
       if (event.type === 'input_audio_buffer.speech_started') {
-        inputTurn++;
+        inputTurn++; heardAt = now();
         // Keep tombstones for every interrupted response, even across later turns.
         for (const response of responses.values()) {
           if (response === currentResponse || response.status === null || (response.calls.size && !response.continued)) response.interrupted = true;
@@ -169,6 +179,9 @@ export function createQwenConnection({ env = process.env, page, profile, guide,
         return;
       }
       if (typeof event.type !== 'string' || !event.type.startsWith('response.')) return;
+      // An answer has begun (the visitor's turn is being answered) or has ended.
+      if (event.type === 'response.created') { answering = true; heardAt = -Infinity; }
+      if (event.type === 'response.done') answering = false;
       const response = responseFor(event);
       if (event.type === 'response.done') {
         if (response.status !== null) return;

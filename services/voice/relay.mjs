@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import WebSocket, { WebSocketServer } from 'ws';
-import { BUILT_IN_GUIDE, cleanPageContext, cleanVoiceGuide, LIVE_MODEL, liveConfig, showsInPlace, VOICE_TARGETS, wireSetup, voiceGreeting } from '../../src/lib/voice/protocol.mjs';
+import { announcedSection, BUILT_IN_GUIDE, cleanPageContext, cleanVoiceGuide, LIVE_MODEL, liveConfig, showsInPlace, VOICE_TARGETS, voiceSectionNotice, wireSetup, voiceGreeting } from '../../src/lib/voice/protocol.mjs';
 import { createProfileLoader } from '../../src/lib/voice/publicProfile.mjs';
 import { createGuideLoader } from '../../src/lib/voice/publicGuide.mjs';
 import { createVoiceHistory } from '../../src/lib/voice/history.mjs';
@@ -105,6 +105,9 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
       let closed = false, claiming = false, ready = false, upstream, ticketHash, call, guideSource;
       let history, historyStart, closePromise;
       let inputBytes = 0, outputBytes = 0, estimatedUsd = 0, turns = 0, toolCount = 0;
+      // What Mr. Pot has said in the turn being spoken, whether he showed a section in it himself,
+      // and how often the page was moved for him (see the end of a turn below).
+      let spoken = '', navigated = false, introducing = false, shownCount = 0, rescued = 0;
       let windowAt = now(), windowBytes = 0, windowMessages = 0;
       const seen = new Set(), timers = new Set();
       const controller = new AbortController();
@@ -138,7 +141,8 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
             closers.delete(stop);
             if (call) console.log(JSON.stringify({ event: 'voice_closed', reason, provider, model, ...(guideSource ? { guide: guideSource } : {}),
               ...(conversationId ? { conversationId } : {}), inputSeconds: Math.round(inputBytes / 32000),
-              outputSeconds: Math.round(outputBytes / 48000), estimatedUsd: Number(estimatedUsd.toFixed(4)) }));
+              outputSeconds: Math.round(outputBytes / 48000), estimatedUsd: Number(estimatedUsd.toFixed(4)),
+              tools: toolCount, shown: shownCount, rescued }));
           }
         });
         return closePromise;
@@ -184,7 +188,17 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
             }, lineCheckMs));
             const [profile, guide] = await Promise.all([loadProfile(), guideFor()]);
             if (closed) return;
-            const destinations = new Set(cleanVoiceGuide(guide).map(section => section.target));
+            const sections = cleanVoiceGuide(guide);
+            const destinations = new Set(sections.map(section => section.target));
+            // The browser brings the section into view on the home page and the call goes on.
+            // Anywhere else it only offers a button: following it leaves the page, and the call.
+            const present = (target, id) => {
+              const show = showsInPlace(call.page.path);
+              send({ toolCall: { functionCalls: [{ id, name: 'navigate_section', args: { target, ...(show ? { mode: 'show' } : {}) } }] } });
+              navigated = true; shownCount++;
+              return { status: show ? 'shown' : 'offered_waiting_for_user', label: VOICE_TARGETS[target].label,
+                covers: sections.find(section => section.target === target)?.covers || '' };
+            };
             guideSource = guide.source === 'MCP' ? 'mcp' : 'built_in';
             // Do not charge for a portfolio assistant unable to load its core facts.
             if (profile.status !== 'EVIDENCE_FOUND') { stop('profile_unavailable'); return; }
@@ -233,9 +247,27 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
                   for (const part of content.modelTurn?.parts || []) {
                     if (part.inlineData?.data) outputBytes += Buffer.from(part.inlineData.data, 'base64').length;
                   }
-                  if (outputBytes > 48000 * 60 || (content.turnComplete && ++turns > 8)) { stop('output_limit'); return; }
+                  // A turn that only introduces a section the relay has just shown belongs to the
+                  // turn that announced it. The minute of speech is the limit that bounds the cost.
+                  const answered = Boolean(content.turnComplete) && !introducing;
+                  if (outputBytes > 48000 * 60 || (answered && ++turns > 8)) { stop('output_limit'); return; }
                   history?.observe({ serverContent: content });
                   send({ serverContent: content });
+                  if (content.interrupted) { spoken = ''; navigated = false; introducing = false; }
+                  if (typeof content.outputTranscription?.text === 'string') spoken = (spoken + content.outputTranscription.text).slice(-600);
+                  if (content.turnComplete) {
+                    // The page follows what he says. The models often say "let's look at his projects"
+                    // without calling navigate_section; then the relay shows the section he named and
+                    // tells him it is on screen, so that he goes on to introduce it. Only for a turn
+                    // that answers the visitor, never for the introduction this itself asked for.
+                    const target = answered && !navigated && rescued < 6 ? announcedSection(spoken, destinations) : null;
+                    spoken = ''; navigated = false; introducing = false;
+                    if (target) {
+                      const result = present(target, `auto-${++rescued}`);
+                      navigated = false; introducing = true;
+                      upstream.send(JSON.stringify(voiceSectionNotice(result)));
+                    }
+                  }
                 }
                 if (event.toolCallCancellation) send({ toolCallCancellation: event.toolCallCancellation });
                 const responses = [];
@@ -248,11 +280,7 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
                   if (tool.name === 'get_profile') result = profile;
                   if (tool.name === 'read_page') result = call.page;
                   if (tool.name === 'navigate_section' && destinations.has(tool.args?.target) && Object.hasOwn(VOICE_TARGETS, tool.args.target)) {
-                    // On the home page the browser brings the section into view and the call goes on.
-                    // Anywhere else it only offers a button: following it leaves the page, and the call.
-                    const show = showsInPlace(call.page.path);
-                    result = { status: show ? 'shown' : 'offered_waiting_for_user', label: VOICE_TARGETS[tool.args.target].label };
-                    send({ toolCall: { functionCalls: [{ id: tool.id, name: tool.name, args: { target: tool.args.target, ...(show ? { mode: 'show' } : {}) } }] } });
+                    result = present(tool.args.target, tool.id);
                   }
                   responses.push({ id: tool.id, name: tool.name, response: result });
                 }

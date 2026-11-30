@@ -140,6 +140,24 @@ During a call `navigate_section` brings a section into view:
 | Any other page | A button is offered. Following it leaves the page and ends the call, as before | `offered_waiting_for_user` |
 
 Only a scroll happens without a click: the address does not change and no page is loaded.
+
+The realtime models do not always call the tool. In a real call on 29 Nov 2026 the model answered
+"好的，那我们先看看他的项目部分。" twice and the page never moved. Two things now cover that:
+
+- The instructions put the tool first: `navigate_section` is called before anything is said about
+  a section, and its result carries what the section holds (`covers`), which the model then
+  introduces in a sentence or two.
+- When a finished answer only announces a section, the relay shows it. `announcedSection` in
+  `src/lib/voice/protocol.mjs` accepts a sentence that says he is going to exactly one section;
+  a question, an offer or two sections at once move nothing. The relay sends the browser the same
+  message a tool call would have produced (id `auto-N`), then tells the model that the section is
+  on screen (`voiceSectionNotice`, sent like the greeting) so that it goes on to introduce it. At
+  most six times a call; the introduction does not count as one of the call's eight answers, and
+  the minute of speech stays the limit on cost. The Qwen transport drops the notice while an
+  answer is being generated or the visitor has begun to speak.
+
+`voice_closed` in the relay's log now says how a call went: `tools` (tool calls by the model),
+`shown` (sections shown or offered) and `rescued` (of those, shown by the relay).
 A relayed call ends when the page changes, which is why the home page's own sections are the
 only ones shown in place.
 

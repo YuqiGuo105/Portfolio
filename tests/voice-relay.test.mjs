@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { createVoiceRelay, signTicket, verifyTicket, createBudgetStore } from '../services/voice/relay.mjs';
 import { createVoiceProxy } from '../src/lib/voice/productionProxy.mjs';
 import { QWEN_MODEL } from '../src/lib/voice/qwenProtocol.mjs';
-import { BUILT_IN_GUIDE } from '../src/lib/voice/protocol.mjs';
+import { BUILT_IN_GUIDE, VOICE_NOTICE_PREFIX } from '../src/lib/voice/protocol.mjs';
 
 const secret = 'test-only-voice-secret-'.repeat(3);
 const origin = 'https://www.yuqi.site';
@@ -523,7 +523,7 @@ test('on the home page the relay shows a section and says so, elsewhere it only 
     assert.deepEqual(setup.tools[0].functionDeclarations[2].parameters.properties.target.enum, ['about', 'background', 'projects', 'articles', 'dashboard']);
     assert.match(setup.systemInstruction.parts[0].text, /Degrees and employers, from the tool\./);
     tool(f.providers[0], 'show', 'background');
-    assert.deepEqual(answer(f.providers[0]), { status: 'shown', label: 'My Background' });
+    assert.deepEqual(answer(f.providers[0]), { status: 'shown', label: 'My Background', covers: 'Degrees and employers, from the tool.' }, 'the result carries what the section holds, for the introduction');
     await waitFor(() => call.events.some(event => event.toolCall));
     assert.deepEqual(call.events.find(event => event.toolCall).toolCall.functionCalls, [{ id: 'show', name: 'navigate_section', args: { target: 'background', mode: 'show' } }]);
     tool(f.providers[0], 'gone', 'contact');
@@ -538,9 +538,93 @@ test('on the home page the relay shows a section and says so, elsewhere it only 
       body: JSON.stringify({ page: { path: '/blogs', text: 'Articles' }, origin }) });
     const other = await f.open((await reserved.json()).ticket);
     tool(f.providers[1], 'offer', 'projects');
-    assert.deepEqual(answer(f.providers[1]), { status: 'offered_waiting_for_user', label: 'Projects' });
+    assert.deepEqual(answer(f.providers[1]), { status: 'offered_waiting_for_user', label: 'Projects', covers: BUILT_IN_GUIDE.sections.find(section => section.target === 'projects').covers });
     await waitFor(() => other.events.some(event => event.toolCall));
     assert.deepEqual(other.events.find(event => event.toolCall).toolCall.functionCalls[0].args, { target: 'projects' });
+  } finally { await f.close(); }
+});
+
+// The real call of 29 Nov 2026: asked for a tour, the model answered "好的，那我们先看看他的项目部分。"
+// twice, never called navigate_section, and the page stayed where it was.
+test('a section Mr. Pot only announces is shown for him, and he is told so that he introduces it', async t => {
+  const logs = []; t.mock.method(console, 'log', value => logs.push(JSON.parse(value)));
+  const f = await fixture();
+  const says = (provider, text) => { emit(provider, { serverContent: { outputTranscription: { text } } }); emit(provider, { serverContent: { turnComplete: true } }); };
+  const shown = call => call.events.flatMap(event => event.toolCall?.functionCalls || []);
+  const notices = provider => provider.messages.filter(message => message.clientContent).slice(1).map(message => message.clientContent.turns[0].parts[0].text);
+  try {
+    const home = await f.reserve(); const call = await f.open(home.data.ticket); const model = f.providers[0];
+    // An offer and a question move nothing.
+    says(model, '你好，我是 Mr. Pot。我有点紧张，不过我可以带你看看郭育奇的项目和背景。');
+    says(model, '你想先了解学历还是项目？');
+    await pause(20);
+    assert.deepEqual([shown(call).length, notices(model).length], [0, 0]);
+
+    // The announcement, in two pieces as the transcript arrives.
+    emit(model, { serverContent: { outputTranscription: { text: '好的，那我们先看看' } } });
+    says(model, '他的项目部分。');
+    await waitFor(() => shown(call).length === 1);
+    assert.deepEqual(shown(call)[0], { id: 'auto-1', name: 'navigate_section', args: { target: 'projects', mode: 'show' } });
+    assert.equal(notices(model).length, 1);
+    assert.ok(notices(model)[0].startsWith(VOICE_NOTICE_PREFIX));
+    assert.match(notices(model)[0], /The page has just moved to the section "Projects"\. It holds: Selected projects with their stack, each linking to its case study\. /);
+    assert.match(notices(model)[0], /introduce this section in one or two short sentences, then ask whether to go on/);
+    assert.equal(model.messages.some(message => message.toolResponse), false, 'no tool was called, so no tool result is invented');
+
+    // His introduction is the answer the notice asked for: it is not searched for another section.
+    says(model, '这里是项目部分，我们来看看他的博客文章也行。');
+    await pause(20);
+    assert.equal(shown(call).length, 1);
+
+    // When he does call the tool himself, what he says with it moves nothing a second time.
+    emit(model, { toolCall: { functionCalls: [{ id: 'own', name: 'navigate_section', args: { target: 'background' } }] } });
+    says(model, '好，我们来看看他的教育背景。');
+    await waitFor(() => shown(call).length === 2);
+    await pause(20);
+    assert.deepEqual([shown(call).map(item => item.id), notices(model).length], [['auto-1', 'own'], 1]);
+
+    // Asked again later, the same section is shown again; an interrupted sentence is not acted on.
+    emit(model, { serverContent: { outputTranscription: { text: '好，那我带你看看' } } });
+    emit(model, { serverContent: { interrupted: true } });
+    says(model, '项目部分。');
+    await pause(20);
+    assert.equal(shown(call).length, 2, 'half a sentence left over from an interrupted turn is dropped');
+    says(model, 'Sure, let me show you his projects.');
+    await waitFor(() => shown(call).length === 3);
+    assert.deepEqual(shown(call)[2], { id: 'auto-2', name: 'navigate_section', args: { target: 'projects', mode: 'show' } });
+    call.client.send(JSON.stringify({ type: 'hangup' })); await call.closed;
+    assert.deepEqual([logs[0].tools, logs[0].shown, logs[0].rescued], [1, 3, 2]);
+
+    // Away from the home page nothing can be shown in place: the button is offered and he is told that.
+    const reserved = await fetch(`${f.base}/session`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ page: { path: '/blogs', text: 'Articles' }, origin }) });
+    const other = await f.open((await reserved.json()).ticket);
+    says(f.providers[1], "Let's head to the contact section.");
+    await waitFor(() => shown(other).length === 1);
+    assert.deepEqual(shown(other)[0], { id: 'auto-1', name: 'navigate_section', args: { target: 'contact' } });
+    assert.match(notices(f.providers[1])[0], /A button to open the section "Contact" was offered; the page has not moved\./);
+  } finally { await f.close(); }
+});
+
+test('showing sections for him neither shortens a call nor lets it run on', async () => {
+  const f = await fixture();
+  const says = (provider, text) => { emit(provider, { serverContent: { outputTranscription: { text } } }); emit(provider, { serverContent: { turnComplete: true } }); };
+  try {
+    const home = await f.reserve(); const call = await f.open(home.data.ticket); const model = f.providers[0];
+    const shown = () => call.events.flatMap(event => event.toolCall?.functionCalls || []).length;
+    // Eight answers, each announcing a section and each followed by its introduction: sixteen
+    // spoken turns. Only the eight answers count, and only six sections are shown without a tool call.
+    for (let i = 0; i < 8; i++) {
+      says(model, i % 2 ? '好，我们来看看他的教育背景。' : '好，那我带你看看项目部分。');
+      await pause(5);
+      if (i < 6) says(model, '这里就是这个部分。');
+      await pause(5);
+    }
+    assert.equal(call.client.readyState, WebSocket.OPEN, 'the call is still up after its eight answers');
+    assert.equal(shown(), 6);
+    says(model, 'One answer too many.');
+    await call.closed;
+    assert.ok(call.events.some(event => event.reason === 'output_limit'));
   } finally { await f.close(); }
 });
 
@@ -553,7 +637,7 @@ test('a call starts with this build\'s guide when the guide tool cannot be read'
     const setup = f.providers[0].messages.find(message => message.setup).setup;
     assert.deepEqual(setup.tools[0].functionDeclarations[2].parameters.properties.target.enum, BUILT_IN_GUIDE.sections.map(section => section.target));
     emit(f.providers[0], { toolCall: { functionCalls: [{ id: 'show', name: 'navigate_section', args: { target: 'contact' } }] } });
-    assert.deepEqual(f.providers[0].messages.at(-1).toolResponse.functionResponses[0].response, { status: 'shown', label: 'Contact' });
+    assert.deepEqual(f.providers[0].messages.at(-1).toolResponse.functionResponses[0].response, { status: 'shown', label: 'Contact', covers: BUILT_IN_GUIDE.sections.find(section => section.target === 'contact').covers });
   } finally { await f.close(); }
 });
 
