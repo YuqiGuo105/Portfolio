@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFullBodyPot, disposeFullBody } from './fullBodyModel.mjs';
 import { createCallEyes } from './callEyes.mjs';
 import { CALL_MOUTH, createCallAttention, IDLE_SECONDS, isLivePose, REACTION_SECONDS, sampleCallMouth, sampleCallPose, stepCallAttention, stepCallMouth, WELCOME_SECONDS } from './callMotion.mjs';
-import { CALL_GROUND } from './callTheme.mjs';
+import { CALL_GROUND, CALL_LID_LOOP } from './callTheme.mjs';
 
 export function createCallScene(canvas, { onFailure = () => {}, dark = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true });
@@ -26,11 +26,21 @@ export function createCallScene(canvas, { onFailure = () => {}, dark = false } =
   const key = new THREE.DirectionalLight('#fff6eb', 2.0); key.position.set(-4, 7, 6); scene.add(key);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.scale.set(1.17, 0.55, 1); shadow.position.set(0.10, -0.045, 0.12); setting.add(shadow);
-  // Only the ground follows the page's theme; Mr. Pot is lit the same in both.
+  // The ground follows the page's theme, and so does the one part of Mr. Pot that is drawn in ink
+  // straight onto the wall: the loop on his lid. He is lit the same in both.
+  const lidLoop = model.lid.getObjectByName('LoopKnob');
+  // At night the loop is a solid white knob: its opening is filled in the same colour, so it reads
+  // as one shape on the dark wall. By day the opening stays open, as drawn.
+  const lidFill = lidLoop && new THREE.Mesh(
+    new THREE.ShapeGeometry(new THREE.Shape(lidLoop.geometry.parameters.path.getPoints(64).map(p => new THREE.Vector2(p.x, p.y)))),
+    new THREE.MeshBasicMaterial({ color: CALL_LID_LOOP.fill }));
+  if (lidFill) { lidFill.name = 'LoopKnobFill'; lidFill.position.copy(lidLoop.position); lidLoop.parent.add(lidFill); }
   const paint = night => {
     const ground = night ? CALL_GROUND.dark : CALL_GROUND.light;
     floor.material.color.set(ground.floor);
     shadow.material.color.set(ground.shadow); shadow.material.opacity = ground.shade;
+    lidLoop?.material.color.set(night ? CALL_LID_LOOP.dark : CALL_LID_LOOP.light);
+    if (lidFill) lidFill.visible = night;
   };
   paint(dark);
 

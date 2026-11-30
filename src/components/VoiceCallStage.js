@@ -43,6 +43,8 @@ export default function VoiceCallStage({ status, level, visible = true, replay =
   useEffect(() => { scene.current?.replay(); }, [replay]);
   return <div className={styles.stage} aria-label="Full-body Mr. Pot" role="group" data-renderer={ready ? '3d' : 'image'}>
     {!ready && <Image className={styles.fallback} src="/assets/images/mr-pot-tour-guide.png" layout="fill" objectFit="contain" unoptimized alt="" />}
+    {/* Same size as the picture under it, so the two always line up. Visible at night only. */}
+    {!ready && <Image className={`${styles.fallback} ${styles.stillLoop}`} src="/assets/images/mr-pot-lid-loop-night.png" layout="fill" objectFit="contain" unoptimized alt="" />}
     <canvas ref={canvas} className={styles.canvas} style={{ opacity: ready ? 1 : 0 }} aria-hidden="true" />
     {ready && <button type="button" className={styles.characterTarget} aria-label="Animate Mr. Pot" title="Say hello to Mr. Pot"
       onPointerEnter={() => scene.current?.enter()}

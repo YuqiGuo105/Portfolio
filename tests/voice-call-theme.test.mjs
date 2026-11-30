@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CALL_GROUND, isDarkPage } from '../src/lib/voice/callTheme.mjs';
+import { CALL_GROUND, CALL_LID_LOOP, isDarkPage } from '../src/lib/voice/callTheme.mjs';
+import { FULL_BODY_COLORS } from '../src/lib/voice/fullBodyModel.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../src/components/LiveVoiceCall.module.css');
@@ -25,6 +26,37 @@ test('the floor under Mr. Pot is one colour in the scene and in the window, by d
   const stage = read('../src/components/VoiceCallStage.js');
   assert.match(stage, /createCallScene\(canvas\.current, \{ onFailure: fallback, dark: isDarkPage\(\) \}\)/, 'a call opened at night starts dark');
   assert.match(stage, /new MutationObserver\(\(\) => \{\s+if \(isDarkPage\(\) === night\) return;\s+night = !night; scene\.current\?\.theme\(night\);/, 'the stage follows the site switch');
+});
+
+// Relative luminance of a #rrggbb colour, and the contrast between two (WCAG).
+const luminance = hex => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+
+test('the loop on his lid can be seen against the wall by day and by night', () => {
+  // By day it is the model's own ink. At night ink on the night wall is all but invisible.
+  assert.equal(CALL_LID_LOOP.light, FULL_BODY_COLORS.ink);
+  assert.ok(contrast(CALL_LID_LOOP.light, token(day, '--vc-wall')) >= 7, 'ink reads on the paper wall');
+  assert.ok(contrast(FULL_BODY_COLORS.ink, token(night, '--vc-wall')) < 1.5, 'the reason for the night colour');
+  assert.ok(contrast(CALL_LID_LOOP.fill, token(night, '--vc-wall')) >= 7, 'at night the solid metal knob reads on the night wall');
+  const scene = read('../src/lib/voice/callScene.mjs');
+  assert.match(scene, /const lidLoop = model\.lid\.getObjectByName\('LoopKnob'\);/);
+  assert.match(scene, /if \(lidFill\) lidFill\.visible = night;/, 'solid at night, open by day');
+  assert.match(scene, /lidLoop\?\.material\.color\.set\(night \? CALL_LID_LOOP\.dark : CALL_LID_LOOP\.light\);/, 'painted with the ground, so a switch during a call repaints it');
+  assert.match(read('../src/lib/voice/fullBodyModel.mjs'), /solid\(lid, 'LoopKnob', [^\n]+, ink, \{ outline: 0, shaded: false \}\)/, 'the loop has a material of its own');
+  // The still picture shown before the 3D scene is ready has the white loop laid over it at night
+  // only. The two pictures line up because they are the same size and are laid out the same way.
+  assert.equal(token(day, '--vc-still-loop'), '0');
+  assert.equal(token(night, '--vc-still-loop'), '1');
+  assert.match(css, /\.stillLoop \{ opacity: var\(--vc-still-loop\); \}/);
+  const stage = read('../src/components/VoiceCallStage.js');
+  const pictures = [...stage.matchAll(/<Image className=\{(.+?)\} src="([^"]+)" layout="fill" objectFit="contain" unoptimized alt="" \/>/g)];
+  assert.deepEqual(pictures.map(match => match[2]), ['/assets/images/mr-pot-tour-guide.png', '/assets/images/mr-pot-lid-loop-night.png']);
+  assert.match(pictures[1][1], /styles\.fallback\} \$\{styles\.stillLoop/);
+  const size = path => { const png = readFileSync(new URL(`../public${path}`, import.meta.url)); return [png.readUInt32BE(16), png.readUInt32BE(20)]; };
+  assert.deepEqual(size(pictures[1][2]), size(pictures[0][2]));
 });
 
 test('night mode restyles every colour the day theme sets', () => {
