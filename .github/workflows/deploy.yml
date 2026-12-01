@@ -63,6 +63,9 @@ jobs:
       - name: Media upload and Introduction handoff
         run: node --test tests/media*.test.mjs
 
+      - name: Article-authored workflow diagrams
+        run: node --test tests/article-workflow*.test.mjs
+
       - name: Homepage return and navigation
         run: node --test tests/home-scroll-return.test.mjs tests/header-menu.test.mjs
 

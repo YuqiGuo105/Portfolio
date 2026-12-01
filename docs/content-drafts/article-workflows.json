@@ -1,0 +1,380 @@
+[
+  {
+    "sourceType": "PROJECT",
+    "sourceId": "8edf9020-39b6-4db4-83b3-43c459bef1cf",
+    "sourceUpdatedAt": "2026-11-05T04:29:46.651690Z",
+    "title": "Content Intelligence Platform",
+    "originalContent": "<article class=\"project-case-study\">\n  <div class=\"project-hero\">\n    <p class=\"project-eyebrow\">Platform Case Study · Content Intelligence</p>\n    <h1>Content Intelligence Platform</h1>\n    <h2>From Admin Commit to Search and RAG Projections</h2>\n    <p>This system turns one authoritative content mutation into independently rebuildable search and retrieval projections. The synchronous write path ends at PostgreSQL; Kafka carries post-commit work to OpenSearch and pgvector without coupling authoring latency to model or index availability.</p>\n  </div>\n<section id=\"repository-wiki\" aria-labelledby=\"repository-wiki-heading\">\n<h2 id=\"repository-wiki-heading\">Repository Wiki</h2>\n<p>Explore the architecture and implementation with source-linked repository documentation.</p>\n<ul>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-admin-service\" target=\"_blank\" rel=\"noopener noreferrer\">Content lifecycle, search and RAG indexing</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-ai-platform\" target=\"_blank\" rel=\"noopener noreferrer\">Knowledge retrieval and agent integration</a></li>\n</ul>\n<p><small>AI-generated repository documentation; it may lag behind the code. Devin sign-in and workspace access may be required.</small></p>\n</section>\n\n\n  <h2>1. Problem and Design Thesis</h2>\n  <p>A portfolio article must be editable and immediately durable, but search enrichment, semantic chunking and embeddings are slower and less reliable than a database transaction. Calling those dependencies inline would make publishing fragile and create a dual-write problem.</p>\n  <blockquote><p>Commit the source of truth once, then derive every search and AI projection asynchronously.</p></blockquote>\n\n  <h2>2. Architecture</h2>\n  <div class=\"mermaid\">\nflowchart LR\n    Admin[Admin UI] --> API[Admin Service]\n    API --> TX[(Postgres transaction)]\n    TX --> Source[Content tables + versions]\n    TX --> Outbox[Transactional outbox]\n    Outbox --> Kafka{{Kafka content topics}}\n    Kafka --> Search[Search Indexer]\n    Kafka --> RAG[RAG Indexer]\n    Search --> Enrich[Gemini doc2query]\n    Search --> OS[(OpenSearch BM25 index)]\n    RAG --> Chunk[Chunk + embed]\n    Chunk --> Vector[(pgvector knowledge chunks)]\n    OS --> Query[Search API]\n    Vector --> Agent[Agent retrieval]\n  </div>\n\n  <h2>3. Write and Publication Contract</h2>\n  <table>\n    <thead><tr><th>Stage</th><th>Responsibility</th><th>Guarantee</th></tr></thead>\n    <tbody>\n      <tr><td>Validate</td><td>JWT allow-list, schema and optimistic version</td><td>Unauthorized or stale writes are rejected</td></tr>\n      <tr><td>Commit</td><td>Source row, content version, audit and outbox</td><td>One atomic PostgreSQL transaction</td></tr>\n      <tr><td>Publish</td><td>Post-commit outbox dispatcher</td><td>At-least-once Kafka delivery</td></tr>\n      <tr><td>Project</td><td>Search and RAG consumers</td><td>Idempotent upsert by source ID and version</td></tr>\n    </tbody>\n  </table>\n\n  <h2>4. Search Projection</h2>\n  <p>The search consumer fetches the committed source document, applies deterministic field mapping and optionally generates query expansions. It writes a versioned document to OpenSearch. Retrieval combines BM25 fields, query-time synonyms and bounded expansion terms; failed enrichment degrades to the original document instead of blocking indexing.</p>\n\n  <h2>5. RAG Projection</h2>\n  <p>The RAG consumer normalizes HTML, splits content into stable chunks and creates embeddings. New chunks become ACTIVE only after the new version is complete. Previous chunks can then be retired, preventing a partially indexed article from becoming visible to the agent.</p>\n  <ul>\n    <li>Chunk identity is derived from source ID, version and ordinal.</li>\n    <li>Embedding calls are retryable and isolated from the admin request.</li>\n    <li>The projection can be rebuilt from source content without data loss.</li>\n    <li>Retrieval permission filters run before candidate ranking.</li>\n  </ul>\n\n  <h2>6. Failure and Replay Model</h2>\n  <div class=\"mermaid\">\nstateDiagram-v2\n    [*] --> PENDING\n    PENDING --> PROCESSING\n    PROCESSING --> DONE\n    PROCESSING --> RETRYABLE: transient dependency failure\n    RETRYABLE --> PROCESSING: backoff elapsed\n    PROCESSING --> FAILED: retry budget exhausted\n    FAILED --> PENDING: admin retry or replay\n  </div>\n  <p>Consumers acknowledge only after a durable projection write. Poison events move to a dead-letter path with the source ID, version and failure category. Admin operators can retry a single job or replay from source data after an index mapping change.</p>\n\n  <h2>7. Observability</h2>\n  <p>Every content version shares correlation fields across the outbox, Kafka headers, indexing jobs and target documents. Dashboards expose queue age, indexing latency, retry count, zero-result rate and projection version drift.</p>\n\n  <h2>8. Trade-offs</h2>\n  <p>The design accepts eventual consistency: a published article can be durable before it becomes searchable. In return, authoring remains available during model or OpenSearch outages, and every derived store remains disposable and rebuildable.</p>\n\n  <h2>9. Engineering Outcome</h2>\n  <p>The platform unifies admin CRUD, versioning, OpenSearch and RAG behind one event-driven content lifecycle while preserving clear ownership: PostgreSQL owns truth; consumers own projections; Kafka owns delivery between them.</p>\n</article>",
+    "workflow": {
+      "version": 1,
+      "title": "Publishing to search and retrieval",
+      "components": [
+        { "id": "Admin", "kind": "client" },
+        { "id": "API", "kind": "service" },
+        { "id": "TX", "kind": "database" },
+        { "id": "Source", "kind": "document" },
+        { "id": "Outbox", "kind": "queue" },
+        { "id": "Kafka", "kind": "stream" },
+        { "id": "Search", "kind": "worker" },
+        { "id": "RAG", "kind": "worker" },
+        { "id": "Enrich", "kind": "ai" },
+        { "id": "OS", "kind": "database" },
+        { "id": "Chunk", "kind": "ai" },
+        { "id": "Vector", "kind": "database" },
+        { "id": "Query", "kind": "search" },
+        { "id": "Agent", "kind": "ai" }
+      ],
+      "defaultPath": "search",
+      "paths": [
+        {
+          "id": "search",
+          "label": "Search indexing",
+          "steps": [
+            {
+              "title": "Publish content",
+              "description": "The Admin UI sends the content change to the Admin Service.",
+              "nodes": [
+                "Admin",
+                "API"
+              ],
+              "edges": [
+                {
+                  "from": "Admin",
+                  "to": "API"
+                }
+              ]
+            },
+            {
+              "title": "Commit once",
+              "description": "Content, its version and the outbox event are committed in one Postgres transaction.",
+              "nodes": [
+                "API",
+                "TX",
+                "Source",
+                "Outbox"
+              ],
+              "edges": [
+                {
+                  "from": "API",
+                  "to": "TX"
+                },
+                {
+                  "from": "TX",
+                  "to": "Source"
+                },
+                {
+                  "from": "TX",
+                  "to": "Outbox"
+                }
+              ]
+            },
+            {
+              "title": "Deliver asynchronously",
+              "description": "The outbox publisher delivers the committed event to Kafka. Indexing does not block the content transaction.",
+              "nodes": [
+                "Outbox",
+                "Kafka",
+                "Search"
+              ],
+              "edges": [
+                {
+                  "from": "Outbox",
+                  "to": "Kafka"
+                },
+                {
+                  "from": "Kafka",
+                  "to": "Search"
+                }
+              ]
+            },
+            {
+              "title": "Build the search index",
+              "description": "The Search Indexer produces the OpenSearch document, with optional Gemini doc2query enrichment.",
+              "nodes": [
+                "Search",
+                "Enrich",
+                "OS"
+              ],
+              "edges": [
+                {
+                  "from": "Search",
+                  "to": "Enrich"
+                },
+                {
+                  "from": "Search",
+                  "to": "OS"
+                }
+              ]
+            },
+            {
+              "title": "Serve search",
+              "description": "The Search API queries the OpenSearch BM25 index. Reprocessing uses the source identity and version to avoid duplicate effects.",
+              "nodes": [
+                "OS",
+                "Query"
+              ],
+              "edges": [
+                {
+                  "from": "OS",
+                  "to": "Query"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "retrieval",
+          "label": "RAG indexing",
+          "steps": [
+            {
+              "title": "Commit content and event",
+              "description": "The same transaction persists the content and a durable outbox event.",
+              "nodes": [
+                "TX",
+                "Source",
+                "Outbox"
+              ],
+              "edges": [
+                {
+                  "from": "TX",
+                  "to": "Source"
+                },
+                {
+                  "from": "TX",
+                  "to": "Outbox"
+                }
+              ]
+            },
+            {
+              "title": "Consume for retrieval",
+              "description": "Kafka delivers the event to the RAG Indexer independently of search indexing.",
+              "nodes": [
+                "Outbox",
+                "Kafka",
+                "RAG"
+              ],
+              "edges": [
+                {
+                  "from": "Outbox",
+                  "to": "Kafka"
+                },
+                {
+                  "from": "Kafka",
+                  "to": "RAG"
+                }
+              ]
+            },
+            {
+              "title": "Chunk and embed",
+              "description": "The RAG Indexer splits source content into chunks and generates embeddings.",
+              "nodes": [
+                "RAG",
+                "Chunk"
+              ],
+              "edges": [
+                {
+                  "from": "RAG",
+                  "to": "Chunk"
+                }
+              ]
+            },
+            {
+              "title": "Persist knowledge",
+              "description": "Chunks and embeddings are stored in pgvector for retrieval.",
+              "nodes": [
+                "Chunk",
+                "Vector"
+              ],
+              "edges": [
+                {
+                  "from": "Chunk",
+                  "to": "Vector"
+                }
+              ]
+            },
+            {
+              "title": "Retrieve evidence",
+              "description": "The agent retrieves relevant knowledge chunks. Indexing failures are retried through durable job state, not hidden by the UI.",
+              "nodes": [
+                "Vector",
+                "Agent"
+              ],
+              "edges": [
+                {
+                  "from": "Vector",
+                  "to": "Agent"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "sourceType": "PROJECT",
+    "sourceId": "c049c604-50bd-4265-9318-866fd5f1a69e",
+    "sourceUpdatedAt": "2026-11-05T04:30:13.859374Z",
+    "title": "Subscription & Notification Platform",
+    "originalContent": "<article class=\"project-case-study\">\n  <div class=\"project-hero\">\n    <p class=\"project-eyebrow\">Platform Case Study · Subscriber Engagement</p>\n    <h1>Subscription and Notification Platform</h1>\n    <h2>Verified Preferences, Governed Unsubscribe and Reliable Delivery</h2>\n    <p>This service combines subscriber lifecycle management, notification fan-out and email delivery into one bounded context. It supports verified subscription changes, stateful delivery retries and MCP-assisted unsubscribe without deleting subscriber history.</p>\n  </div>\n<section id=\"repository-wiki\" aria-labelledby=\"repository-wiki-heading\">\n<h2 id=\"repository-wiki-heading\">Repository Wiki</h2>\n<p>Explore the architecture and implementation with source-linked repository documentation.</p>\n<ul>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-notification-service\" target=\"_blank\" rel=\"noopener noreferrer\">Subscriber lifecycle and notification delivery</a></li>\n</ul>\n<p><small>AI-generated repository documentation; it may lag behind the code. Devin sign-in and workspace access may be required.</small></p>\n</section>\n\n\n  <h2>1. Product Responsibilities</h2>\n  <ul>\n    <li>Subscribe and verify ownership of an email address.</li>\n    <li>Manage topic preferences and web notification state.</li>\n    <li>Convert content events into recipient-specific delivery records.</li>\n    <li>Send concise article notifications with durable retry state.</li>\n    <li>Unsubscribe by status transition after email-code verification.</li>\n  </ul>\n\n  <h2>2. Architecture</h2>\n  <div class=\"mermaid\">\nflowchart LR\n    User[Web user or MCP client] --> API[Subscription API]\n    API --> Verify[Email verification service]\n    Verify --> DB[(Subscribers + preferences)]\n    Content{{Kafka content events}} --> Fanout[Recipient fan-out]\n    Fanout --> DB\n    DB --> Queue[Pending recipient queue]\n    Queue --> Worker[Email dispatch worker]\n    Worker --> Render[HTML + text renderer]\n    Render --> SMTP[Email provider]\n    Worker --> Delivery[(Delivery state + attempts)]\n    Delivery --> DB\n  </div>\n\n  <h2>3. Subscriber State Model</h2>\n  <div class=\"mermaid\">\nstateDiagram-v2\n    [*] --> PENDING_VERIFICATION\n    PENDING_VERIFICATION --> ACTIVE: valid verification code\n    ACTIVE --> UNSUBSCRIBED: verified unsubscribe request\n    UNSUBSCRIBED --> PENDING_VERIFICATION: resubscribe\n    PENDING_VERIFICATION --> EXPIRED: code TTL elapsed\n  </div>\n  <p>Unsubscribe never hard-deletes the subscriber. The service changes status, records the verified transition and retains non-sensitive delivery history for audit and suppression. A later resubscribe creates a new verification challenge rather than silently reactivating the address.</p>\n\n  <h2>4. Secure Unsubscribe through MCP</h2>\n  <ol>\n    <li>The agent selects <code>subscription.request_unsubscribe_code</code> from user intent.</li>\n    <li>The gateway validates tool arguments, rate limits the address and stores only a hashed code.</li>\n    <li>The notification service sends a short-lived code to the claimed email.</li>\n    <li>The user supplies the code; the agent requests explicit confirmation if policy requires it.</li>\n    <li><code>subscription.confirm_unsubscribe</code> atomically transitions the subscriber to UNSUBSCRIBED.</li>\n  </ol>\n  <p>Tool responses never disclose whether an unrelated address exists. Codes, provider credentials and authorization headers are redacted from Redis memory and audit payloads.</p>\n\n  <h2>5. Notification Fan-out</h2>\n  <p>A content event does not send email directly. The fan-out stage evaluates subscriber status and topic preferences, then creates one idempotent recipient record per eligible subscriber. The unique event/subscriber/channel key makes Kafka redelivery safe.</p>\n\n  <h2>6. Delivery State Machine</h2>\n  <table>\n    <thead><tr><th>State</th><th>Meaning</th><th>Next action</th></tr></thead>\n    <tbody>\n      <tr><td>PENDING</td><td>Eligible and ready to claim</td><td>Worker claims a bounded batch</td></tr>\n      <tr><td>PROCESSING</td><td>Leased by one worker</td><td>Render and call provider</td></tr>\n      <tr><td>SENT</td><td>Provider accepted delivery</td><td>Terminal</td></tr>\n      <tr><td>RETRY</td><td>Transient provider failure</td><td>60–960 second exponential backoff</td></tr>\n      <tr><td>FAILED</td><td>Retry budget exhausted</td><td>Operator review or replay</td></tr>\n      <tr><td>SKIPPED</td><td>Preference or status no longer allows delivery</td><td>Terminal</td></tr>\n    </tbody>\n  </table>\n\n  <h2>7. Email Content Design</h2>\n  <p>Notification email is intentionally not the entire article. It contains the title, a bounded summary, topic metadata and one canonical call to action. This keeps messages scannable, reduces rendering risk and returns readers to the source-of-truth page.</p>\n\n  <h2>8. Reliability and Operations</h2>\n  <ul>\n    <li>Database claiming prevents two workers from sending the same recipient record.</li>\n    <li>Idempotency keys protect subscribe, verification and MCP action retries.</li>\n    <li>Metrics cover pending age, provider latency, retry rate and permanent failure rate.</li>\n    <li>Provider outages do not block content publishing or subscriber preference changes.</li>\n  </ul>\n\n  <h2>9. Engineering Outcome</h2>\n  <p>The combined boundary keeps consent, preferences and delivery decisions consistent while separating asynchronous email work from synchronous APIs. The result is auditable, retryable and safe to expose through both the website and governed MCP tools.</p>\n</article>",
+    "workflow": {
+      "version": 1,
+      "title": "Verified subscriptions and delivery",
+      "components": [
+        { "id": "User", "kind": "client" },
+        { "id": "API", "kind": "service" },
+        { "id": "Verify", "kind": "policy" },
+        { "id": "DB", "kind": "database" },
+        { "id": "Content", "kind": "stream" },
+        { "id": "Fanout", "kind": "worker" },
+        { "id": "Queue", "kind": "queue" },
+        { "id": "Worker", "kind": "worker" },
+        { "id": "Render", "kind": "document" },
+        { "id": "SMTP", "kind": "email" },
+        { "id": "Delivery", "kind": "database" }
+      ],
+      "defaultPath": "delivery",
+      "paths": [
+        {
+          "id": "delivery",
+          "label": "Notification delivery",
+          "steps": [
+            {
+              "title": "Receive the content event",
+              "description": "Kafka content events trigger recipient fan-out; publishing does not send email directly.",
+              "nodes": [
+                "Content",
+                "Fanout"
+              ],
+              "edges": [
+                {
+                  "from": "Content",
+                  "to": "Fanout"
+                }
+              ]
+            },
+            {
+              "title": "Apply preferences",
+              "description": "Fan-out checks active subscription status and topic preferences before creating recipient records.",
+              "nodes": [
+                "Fanout",
+                "DB",
+                "Queue"
+              ],
+              "edges": [
+                {
+                  "from": "Fanout",
+                  "to": "DB"
+                },
+                {
+                  "from": "DB",
+                  "to": "Queue"
+                }
+              ]
+            },
+            {
+              "title": "Claim pending recipients",
+              "description": "The dispatch worker claims a bounded batch. The event/subscriber/channel key protects against duplicate delivery work.",
+              "nodes": [
+                "Queue",
+                "Worker"
+              ],
+              "edges": [
+                {
+                  "from": "Queue",
+                  "to": "Worker"
+                }
+              ]
+            },
+            {
+              "title": "Render and send",
+              "description": "The worker renders HTML and plain-text email and calls the email provider.",
+              "nodes": [
+                "Worker",
+                "Render",
+                "SMTP"
+              ],
+              "edges": [
+                {
+                  "from": "Worker",
+                  "to": "Render"
+                },
+                {
+                  "from": "Render",
+                  "to": "SMTP"
+                }
+              ]
+            },
+            {
+              "title": "Record the outcome",
+              "description": "Delivery state and attempts are persisted. Transient failures retry with backoff; exhausted retries require operator review.",
+              "nodes": [
+                "Worker",
+                "Delivery",
+                "DB"
+              ],
+              "edges": [
+                {
+                  "from": "Worker",
+                  "to": "Delivery"
+                },
+                {
+                  "from": "Delivery",
+                  "to": "DB"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "subscribe",
+          "label": "Subscription verification",
+          "steps": [
+            {
+              "title": "Request a subscription",
+              "description": "A web user or an authorized MCP client calls the Subscription API.",
+              "nodes": [
+                "User",
+                "API"
+              ],
+              "edges": [
+                {
+                  "from": "User",
+                  "to": "API"
+                }
+              ]
+            },
+            {
+              "title": "Verify email ownership",
+              "description": "The API requests email verification. A subscription is not silently activated from an unverified address.",
+              "nodes": [
+                "API",
+                "Verify"
+              ],
+              "edges": [
+                {
+                  "from": "API",
+                  "to": "Verify"
+                }
+              ]
+            },
+            {
+              "title": "Save verified preferences",
+              "description": "The verified subscription and topic preferences become the source of truth for delivery decisions.",
+              "nodes": [
+                "Verify",
+                "DB"
+              ],
+              "edges": [
+                {
+                  "from": "Verify",
+                  "to": "DB"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

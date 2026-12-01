@@ -4,10 +4,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import Layout from "../../src/layout/Layout";
 import RelatedContent from "../../src/components/discovery/RelatedContent";
+import ArticleDiagrams from "../../src/components/ArticleDiagrams";
 import { readTimeMachineFigure, timeMachineSteps } from "../../src/lib/architectureEvolution.mjs";
 import evolutionData from "../../docs/architecture/platform-evolution.json";
 import SeoHead, { absoluteUrl } from "../../src/components/SeoHead";
-import { sanitize } from "../../src/lib/sanitizeHtml";
+import { sanitizeArticle } from "../../src/lib/sanitizeHtml";
 import { supabaseServer } from "../../src/supabase/supabaseServer";
 import { renderMedia } from "../../src/lib/media/render";
 import MediaEnhancer from "../../src/components/media/MediaEnhancer";
@@ -37,26 +38,6 @@ const PROJECT_FIELDS = [
   "num",
 ].join(",");
 
-function sanitizeWithMermaid(html) {
-  if (!html) return "";
-
-  const blocks = [];
-  const marked = html.replace(/<div\s+class="mermaid">[\s\S]*?<\/div>/g, (match) => {
-    const inner = match.replace(/^<div[^>]*>/, "").replace(/<\/div>$/, "");
-    blocks.push(inner);
-    return `<div class="mermaid" id="mermaid-block-${blocks.length - 1}"></div>`;
-  });
-
-  return sanitize(marked).replace(
-    /<div[^>]+id="mermaid-block-(\d+)"[^>]*>[\s\S]*?<\/div>/g,
-    (_, index) => {
-      const code = blocks[Number.parseInt(index, 10)] || "";
-      const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      return `<div class="mermaid">${escaped}</div>`;
-    }
-  );
-}
-
 export async function getServerSideProps({ params, res }) {
   const { id } = params;
   const [projectResult, navigationResult] = await Promise.all([
@@ -84,7 +65,7 @@ export async function getServerSideProps({ params, res }) {
 
   const project = await localArticleDraft(projectResult.data);
   const projects = navigationResult.data || [];
-  const content = await renderMedia(sanitizeWithMermaid(project.content), supabaseServer);
+  const content = await renderMedia(sanitizeArticle(project.content), supabaseServer);
 
   const currentIndex = projects.findIndex((item) => item.id === id);
   const nextProject = currentIndex >= 0 ? projects[currentIndex + 1] || null : null;
@@ -150,29 +131,6 @@ export default function WorkSingle({ project, evolution, nextProject, demo = nul
       setTimeMachines([]);
     };
   }, [evolution, project.content]);
-
-  useEffect(() => {
-    if (!document.querySelector("div.mermaid")) return undefined;
-
-    const scriptId = "__mermaid_cdn";
-    const render = () => {
-      window.mermaid?.initialize({ startOnLoad: false, theme: "dark" });
-      window.mermaid?.run?.();
-    };
-    const existingScript = document.getElementById(scriptId);
-
-    if (existingScript) {
-      render();
-      return undefined;
-    }
-
-    const script = document.createElement("script");
-    script.id = scriptId;
-    script.src = "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js";
-    script.onload = render;
-    document.body.appendChild(script);
-    return undefined;
-  }, []);
 
   const metaDescription = (
     project.description
@@ -269,6 +227,7 @@ export default function WorkSingle({ project, evolution, nextProject, demo = nul
                   ref={articleRef}
                   dangerouslySetInnerHTML={{ __html: project.content }}
                 />
+                <ArticleDiagrams articleRef={articleRef} contentKey={project.content} />
                 <MediaEnhancer html={project.content} />
                 {timeMachines.map((item) => createPortal(
                   <ArchitectureTimeMachine variant="embedded" data={evolution} initialId={item.step} heading={item.heading} />,

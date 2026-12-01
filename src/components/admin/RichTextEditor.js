@@ -157,6 +157,8 @@ export default function RichTextEditor({
 }) {
   const quillRef = useRef(null);
   const [mediaStatus, setMediaStatus] = useState('');
+  const [sourceMode, setSourceMode] = useState(false);
+  const structuredArticle = /\bdata-workflow\s*=/.test(value || '');
   const uploader = uploadImage || defaultUploadImage;
 
   const imageHandler = useCallback(() => {
@@ -255,7 +257,14 @@ export default function RichTextEditor({
 
   return (
     <>
-      <QuillNoSSR
+      {structuredArticle || sourceMode ? <textarea
+        aria-label="Article HTML"
+        value={value || ''}
+        onChange={event => { setSourceMode(true); onChange(event.target.value); }}
+        spellCheck={false}
+        rows={20}
+        style={{ width: '100%', minHeight: 320, padding: 16, font: '13px/1.6 monospace', color: '#25313b', background: '#fff', border: '1px solid #cfd6db', borderRadius: 4 }}
+      /> : <QuillNoSSR
         ref={quillRef}
         theme="snow"
         value={value || ''}
@@ -264,7 +273,7 @@ export default function RichTextEditor({
         formats={FORMATS}
         placeholder={placeholder || 'Write your content here…'}
         className="rich-editor"
-      />
+      />}
       {mediaStatus && <p className="rich-editor-media-status" role="status">{mediaStatus}</p>}
       <style jsx global>{`
         .rich-editor .ql-toolbar {

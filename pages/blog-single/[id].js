@@ -1,7 +1,8 @@
 import Layout from "../../src/layout/Layout";
 import RelatedContent from "../../src/components/discovery/RelatedContent";
 import { useRouter } from 'next/router';
-import { useEffect } from 'react';
+import { useRef } from 'react';
+import ArticleDiagrams from '../../src/components/ArticleDiagrams';
 import SeoHead, { absoluteUrl } from "../../src/components/SeoHead";
 import BlogComments from "../../src/components/BlogComments";
 import { supabaseServer } from '../../src/supabase/supabaseServer';
@@ -9,7 +10,7 @@ import { supabaseServer } from '../../src/supabase/supabaseServer';
 // available in Vercel's Node.js serverless runtime — loading it threw at
 // request time and served 500s for every blog-single view. sanitize-html
 // is pure JS and works identically in local Node and on Vercel.
-import { sanitize } from '../../src/lib/sanitizeHtml';
+import { sanitizeArticle } from '../../src/lib/sanitizeHtml';
 import { renderMedia } from '../../src/lib/media/render';
 import MediaEnhancer from '../../src/components/media/MediaEnhancer';
 import DemoVideo from '../../src/components/media/DemoVideo';
@@ -39,7 +40,7 @@ export async function getServerSideProps({ params, res }) {
 
   // Sanitize once on the server. The client component just prints the
   // already-clean HTML, keeping the sanitizer out of the hydration path.
-  const sanitizedContent = await renderMedia(sanitize(data.content), supabaseServer);
+  const sanitizedContent = await renderMedia(sanitizeArticle(data.content), supabaseServer);
 
   // Short cache on the CDN + stale-while-revalidate so a burst of hits
   // does not spam Supabase, but publishing a fresh post shows up within
@@ -71,6 +72,7 @@ export async function getServerSideProps({ params, res }) {
 
 const BlogSingle = ({ blog, demo = null }) => {
   const router = useRouter();
+  const articleRef = useRef(null);
 
   // Trim the sanitized HTML to a plain-text excerpt for the meta
   // description when the row does not carry an explicit one.
@@ -142,7 +144,8 @@ const BlogSingle = ({ blog, demo = null }) => {
                 >
 
                   {demo && <div id="article-video"><DemoVideo demo={demo} /></div>}
-                  <div className="post-content" dangerouslySetInnerHTML={{__html: blog.content}}></div>
+                  <div className="post-content" ref={articleRef} dangerouslySetInnerHTML={{__html: blog.content}}></div>
+                  <ArticleDiagrams articleRef={articleRef} contentKey={blog.content} />
                   <MediaEnhancer html={blog.content} />
 
                   {/* Tags Section */}

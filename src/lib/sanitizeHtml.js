@@ -13,6 +13,7 @@
 // the pre-formatted math/callout containers used in the article body.
 
 import sanitizeHtml from 'sanitize-html';
+import { parseDocument, DomUtils, Parser } from 'htmlparser2';
 
 const OPTIONS = {
   allowedTags: sanitizeHtml.defaults.allowedTags.concat([
@@ -31,7 +32,7 @@ const OPTIONS = {
     source: ['src', 'type', 'srcset', 'sizes', 'media'],
     track: ['src', 'kind', 'srclang', 'label', 'default'],
     // Reference to an uploaded asset; resolved after sanitizing by src/lib/media/render.js.
-    figure: ['data-media-id', 'data-media-kind'],
+    figure: ['data-media-id', 'data-media-kind', 'data-workflow'],
     table: ['summary', 'border', 'cellpadding', 'cellspacing'],
     td: ['colspan', 'rowspan', 'align', 'valign'],
     th: ['colspan', 'rowspan', 'align', 'valign', 'scope'],
@@ -74,4 +75,25 @@ export function sanitize(html) {
     console.error('sanitize-html failed, falling back to text:', err.message);
     return String(html).replace(/<[^>]*>/g, '');
   }
+}
+
+// Preserve diagram syntax as text, including legacy unescaped arrows and labels.
+export function sanitizeArticle(html) {
+  if (!html) return '';
+  const source = String(html);
+  const document = parseDocument(source, { withStartIndices: true, withEndIndices: true });
+  const diagrams = DomUtils.findAll(node => ['div', 'pre'].includes(node.name)
+    && (node.attribs?.class || '').split(/\s+/).includes('mermaid'), document.children);
+  let result = source;
+  for (const node of diagrams.sort((a, b) => b.startIndex - a.startIndex)) {
+    const start = source.indexOf('>', node.startIndex) + 1;
+    const end = source.lastIndexOf('</', node.endIndex);
+    if (!start || end < start) continue;
+    let decoded = '';
+    const parser = new Parser({ ontext(value) { decoded += value; } }, { decodeEntities: true });
+    parser.end(source.slice(start, end).replace(/</g, '&lt;'));
+    const escaped = decoded.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    result = result.slice(0, start) + escaped + result.slice(end);
+  }
+  return sanitize(result);
 }

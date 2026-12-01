@@ -1,0 +1,66 @@
+[
+  {
+    "sourceId": "8edf9020-39b6-4db4-83b3-43c459bef1cf",
+    "workflow": {
+      "version": 2,
+      "title": "Publishing to search & AI retrieval",
+      "summary": "One durable write, two independent projections. PostgreSQL owns the content; Kafka delivers events to search and retrieval consumers. Both indexes can be rebuilt from the source.",
+      "direction": "TB",
+      "components": [
+        { "id": "Admin", "kind": "client", "label": "Admin UI", "description": "Authors publish content through the authenticated administration interface." },
+        { "id": "API", "kind": "service", "label": "Admin Service", "description": "Validates the content and commits the article, its version and an outbox event in one transaction." },
+        { "id": "TX", "kind": "database", "label": "PostgreSQL", "description": "The source of truth for content and versions. Article durability does not depend on search or AI availability." },
+        { "id": "Source", "kind": "document", "label": "Content + versions", "description": "Versioned content remains available while asynchronous projections catch up." },
+        { "id": "Outbox", "kind": "queue", "label": "Transactional outbox", "description": "Persists the event with the content write. The publisher forwards committed events to Kafka without blocking authoring." },
+        { "id": "Kafka", "kind": "stream", "label": "Kafka", "description": "Durable content topics decouple publication from indexing. Search and RAG consume independently; retries and replay may redeliver an event." },
+        { "id": "Search", "kind": "worker", "label": "Search Indexer", "description": "Builds the search projection. Source identity and version prevent duplicate or stale effects during reprocessing." },
+        { "id": "RAG", "kind": "worker", "label": "RAG Indexer", "description": "Builds the retrieval projection independently. Durable job state tracks failures and retries." },
+        { "id": "Enrich", "kind": "ai", "label": "Gemini enrichment", "description": "Optional doc2query enrichment adds generated search terms to the search document." },
+        { "id": "OS", "kind": "database", "label": "OpenSearch", "description": "Stores the BM25 search index, a rebuildable projection rather than the authoritative article." },
+        { "id": "Chunk", "kind": "ai", "label": "Chunk + embed", "description": "Splits source content into retrievable chunks and generates their embeddings." },
+        { "id": "Vector", "kind": "database", "label": "pgvector", "description": "Stores knowledge chunks and embeddings for similarity retrieval." },
+        { "id": "Query", "kind": "search", "label": "Search API", "description": "Queries the search projection to serve article and project discovery." },
+        { "id": "Agent", "kind": "ai", "label": "Agent retrieval", "description": "Retrieves relevant knowledge chunks as evidence for answers." }
+      ],
+      "connections": [
+        { "from": "Admin", "to": "API" }, { "from": "API", "to": "TX" },
+        { "from": "TX", "to": "Source" }, { "from": "TX", "to": "Outbox" },
+        { "from": "Outbox", "to": "Kafka", "label": "publish" },
+        { "from": "Kafka", "to": "Search" }, { "from": "Kafka", "to": "RAG" },
+        { "from": "Search", "to": "Enrich", "label": "optional" }, { "from": "Search", "to": "OS" },
+        { "from": "RAG", "to": "Chunk" }, { "from": "Chunk", "to": "Vector" },
+        { "from": "OS", "to": "Query" }, { "from": "Vector", "to": "Agent" }
+      ]
+    }
+  },
+  {
+    "sourceId": "c049c604-50bd-4265-9318-866fd5f1a69e",
+    "workflow": {
+      "version": 2,
+      "title": "Verified subscriptions & delivery",
+      "summary": "Verified preferences govern every delivery. Content events create recipient work asynchronously; bounded dispatch, delivery state and retries keep publication separate from email delivery.",
+      "direction": "TB",
+      "components": [
+        { "id": "User", "kind": "client", "label": "Web / MCP client", "description": "A web visitor or an authorized MCP client requests a subscription." },
+        { "id": "API", "kind": "service", "label": "Subscription API", "description": "Accepts subscription requests and starts email ownership verification." },
+        { "id": "Verify", "kind": "policy", "label": "Email verification", "description": "Activates a subscription only after the user verifies email ownership." },
+        { "id": "DB", "kind": "database", "label": "Subscribers", "description": "Stores verified subscription status and topic preferences used in delivery decisions." },
+        { "id": "Content", "kind": "stream", "label": "Kafka events", "description": "Content events trigger recipient fan-out. Publishing does not send email directly." },
+        { "id": "Fanout", "kind": "worker", "label": "Recipient fan-out", "description": "Checks active subscription status and topic preferences before creating recipient work." },
+        { "id": "Queue", "kind": "queue", "label": "Recipient queue", "description": "Keeps pending recipient work durable. Event, subscriber and channel identity protect against duplicate delivery work." },
+        { "id": "Worker", "kind": "worker", "label": "Dispatch worker", "description": "Claims a bounded batch and records attempts. Transient failures retry with backoff; exhausted retries require review." },
+        { "id": "Render", "kind": "document", "label": "Email renderer", "description": "Renders both HTML and plain-text email from the notification content." },
+        { "id": "SMTP", "kind": "email", "label": "Email provider", "description": "Accepts the rendered email for delivery. Provider acceptance is not proof that a recipient has read it." },
+        { "id": "Delivery", "kind": "database", "label": "Delivery state", "description": "Persists delivery outcomes and attempts so retries remain observable." }
+      ],
+      "connections": [
+        { "from": "User", "to": "API" }, { "from": "API", "to": "Verify" },
+        { "from": "Verify", "to": "DB" }, { "from": "Content", "to": "Fanout" },
+        { "from": "Fanout", "to": "DB" }, { "from": "DB", "to": "Queue" },
+        { "from": "Queue", "to": "Worker" }, { "from": "Worker", "to": "Render" },
+        { "from": "Render", "to": "SMTP" }, { "from": "Worker", "to": "Delivery" },
+        { "from": "Delivery", "to": "DB", "label": "persist" }
+      ]
+    }
+  }
+]
