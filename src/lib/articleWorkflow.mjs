@@ -92,7 +92,8 @@ export function parseArticleWorkflow(raw, source) {
     if (value.defaultPath && !seen.has(value.defaultPath)) return null;
     const components = [];
     if (value.components !== undefined) {
-      if (kind !== 'flowchart' || !Array.isArray(value.components) || value.components.length > 80) return null;
+      if (!Array.isArray(value.components) || value.components.length > 80
+        || (kind !== 'flowchart' && value.components.length > 0)) return null;
       const componentIds = new Set();
       for (const component of value.components) {
         if (!ID.test(component.id || '') || !COMPONENT_KINDS.has(component.kind) || componentIds.has(component.id)) return null;

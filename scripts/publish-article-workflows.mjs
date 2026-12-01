@@ -9,7 +9,8 @@ const project = 'portfolio-notify-prod';
 const admin = 'https://portfolio-admin-service-y45c2mnbja-uc.a.run.app';
 const write = process.argv.includes('--write');
 if (write) assert.equal(process.env.WORKFLOW_RELEASE_CONFIRM, project, 'Explicit release confirmation required');
-const drafts = JSON.parse(await readFile(new URL('../docs/content-drafts/article-workflows.json', import.meta.url)));
+const platform = process.argv.includes('--platform');
+const drafts = JSON.parse(await readFile(new URL(platform ? '../docs/content-drafts/platform-workflows.json' : '../docs/content-drafts/article-workflows.json', import.meta.url)));
 const overviews = JSON.parse(await readFile(new URL('../docs/content-drafts/article-overviews.json', import.meta.url)));
 const credential = execFileSync('gcloud', ['secrets', 'versions', 'access', 'latest', '--secret', 'ADMIN_SECRET', '--project', project],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -32,8 +33,8 @@ const plans = [];
 // Validate every article before writing any. No draft file is read by public pages.
 for (const draft of drafts) {
   const overview = overviews.find(item => item.sourceId === draft.sourceId);
-  assert.ok(overview, 'Missing reviewed overview');
-  const next = applyWorkflowDraft(draft.originalContent, {
+  assert.ok(draft.diagrams || overview, 'Missing reviewed overview');
+  const next = applyWorkflowDraft(draft.originalContent, draft.diagrams ? draft : {
     ...draft, workflow: { ...overview.workflow, paths: draft.workflow.paths },
   });
   const suffix = `/${draft.sourceType}/${draft.sourceId}`;

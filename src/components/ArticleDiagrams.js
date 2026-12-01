@@ -18,7 +18,7 @@ export default function ArticleDiagrams({ articleRef, contentKey }) {
       const raw = figure?.getAttribute('data-workflow');
       const workflow = parseArticleWorkflow(raw, source);
       const container = document.createElement('div');
-      original.after(container);
+      original.before(container);
       return { original, container, source, workflow, invalid: Boolean(raw && !workflow), index };
     });
     setDiagrams(mounted);

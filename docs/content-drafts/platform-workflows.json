@@ -1,0 +1,566 @@
+[
+  {
+    "sourceId": "7c3715bf-7722-4df5-9e83-5d7e9493ea2c",
+    "sourceType": "PROJECT",
+    "title": "Portfolio Platform",
+    "originalContent": "<div class=\"project-hero\">\n\n<p class=\"project-eyebrow\"><strong>Production Architecture Case Study · 2026</strong></p>\n\n<h2>Production-Grade Event-Driven Microservice Architecture</h2>\n\n<p class=\"project-summary\">\nA full-stack portfolio platform designed as a real distributed system: event-driven content publishing, Kafka fan-out, OpenSearch indexing, RAG-powered AI assistant, privacy-aware analytics, and reliable notification delivery.\n</p>\n\n<p class=\"project-tags\">\n<strong>Transactional Outbox</strong> <strong>Kafka Fan-Out</strong> <strong>Idempotent Consumers</strong> <strong>Leases + Fencing</strong> <strong>Derived Projections</strong> <strong>RAG</strong> <strong>MCP Tool Governance</strong> <strong>Retry Backoff</strong> <strong>DLQ</strong> <strong>Graceful Degradation</strong>\n</p>\n\n</div>\n\n<h2 id=\"pp-explore\">Start Here — a Map You Can Click</h2>\n\n<p>The platform is five systems that share one event backbone. <strong>Click any box</strong> to jump to its deep dive; every deep dive has a UML diagram of the real flow and a link to try that flow on the live site.</p>\n\n<div class=\"mermaid\">\n%%{init: {\"themeCSS\": \"a { transition: none !important; }\"}}%%\nflowchart LR\n    S4[\"④ Visitor analytics<br/>ingest · rollups · alerts\"]\n    S2[\"② Publish content<br/>writer · outbox · indexers\"]\n    PG[(\"pgvector<br/>shared RAG chunks\")]\n    S3[\"③ Notifications<br/>fan-out · email\"]\n    S1[\"① Ask AI<br/>agent · knowledge · RAG\"]\n    S5[\"⑤ MCP tools<br/>typed · governed\"]\n\n    S2 -->|writes chunks| PG\n    PG -->|read as evidence| S1\n    S2 -->|content.notification.*| S3\n    S4 -->|alert · HTTP + retry| S3\n    S1 -->|tool calls| S5\n    S5 -.->|typed tools for ② ③ ④| S2\n\n    click S1 href \"#pp-ai\" \"Deep dive: Ask AI\" _self\n    click S2 href \"#pp-publish\" \"Deep dive: publishing pipeline\" _self\n    click S3 href \"#pp-notify\" \"Deep dive: notifications\" _self\n    click S4 href \"#pp-analytics\" \"Deep dive: visitor analytics\" _self\n    click S5 href \"#pp-mcp\" \"Deep dive: MCP tool governance\" _self\n    click PG href \"#pp-consistency\" \"Source of truth and projections\" _self\n</div>\n\n<p class=\"project-tags\">\n<a href=\"#pp-publish\"><strong>② Publishing</strong></a> <a href=\"#pp-search\"><strong>Search</strong></a> <a href=\"#pp-ai\"><strong>① Ask AI</strong></a> <a href=\"#pp-mcp\"><strong>⑤ MCP</strong></a> <a href=\"#pp-analytics\"><strong>④ Analytics</strong></a> <a href=\"#pp-notify\"><strong>③ Notifications</strong></a> <a href=\"#pp-reliability\"><strong>Reliability</strong></a> <a href=\"#pp-consistency\"><strong>Consistency</strong></a> <a href=\"#pp-deploy\"><strong>Deployment</strong></a>\n</p>\n\n<h3>Try the System While You Read</h3>\n\n<p>Nothing below is a mock-up. Each row is a live entry point into the same services this article describes.</p>\n\n<table>\n<thead>\n<tr>\n<th>Do this</th>\n<th>What happens behind it</th>\n<th>Read about it</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Open the chat in the corner and ask Mr. Pot <em>“How does publishing work here?”</em></td>\n<td>Budget reservation, guardrails, pgvector retrieval, a streamed answer with sources</td>\n<td><a href=\"#pp-ai\">① Ask AI</a></td>\n</tr>\n<tr>\n<td>Press <kbd>`</kbd> or <kbd>⌘K</kbd> and run <code>mcp call search_portfolio kafka</code></td>\n<td>A real JSON-RPC <code>tools/call</code> against the public MCP server</td>\n<td><a href=\"#pp-mcp\">⑤ MCP</a></td>\n</tr>\n<tr>\n<td><a href=\"https://www.yuqi.site/mcp-guide#playground\">Run the MCP playground</a></td>\n<td>Fixed, read-only tool calls with the request and result shown side by side</td>\n<td><a href=\"#pp-mcp\">⑤ MCP</a></td>\n</tr>\n<tr>\n<td><a href=\"https://www.yuqi.site/analytics\">Spin the visitor globe</a></td>\n<td>Your own page view travels edge → Kafka → rollups and comes back as an aggregated, city-level pin</td>\n<td><a href=\"#pp-analytics\">④ Analytics</a></td>\n</tr>\n<tr>\n<td><a href=\"https://www.yuqi.site/architecture#flows/publish-content\">Step through a UML sequence diagram</a></td>\n<td>Message-by-message walkthrough of all five workflows, with <code>alt</code> / <code>loop</code> / <code>critical</code> fragments</td>\n<td><a href=\"#pp-publish\">② Publishing</a></td>\n</tr>\n<tr>\n<td>In the terminal, run <code>kubectl get pods</code> and <code>git log</code></td>\n<td>Live Cloud Run service status (scale-to-zero indexers included) and the platform's decision history</td>\n<td><a href=\"#pp-deploy\">Deployment</a></td>\n</tr>\n</tbody>\n</table>\n\n\n<hr />\n\n<h2 id=\"pp-summary\">1. Executive Summary</h2>\n\n<p>This project is not a traditional static portfolio website. It is a production-grade distributed platform built around event-driven microservices, AI-assisted user interaction, real-time analytics, search indexing, notification delivery, and reliable asynchronous processing.</p>\n\n<p>The portfolio website is only the user-facing surface. Behind it is a backend platform designed around the same engineering concerns found in real production systems:</p>\n\n<ul>\n<li><strong>Reliable content propagation</strong> through Kafka using the Transactional Outbox Pattern, with leased, fenced relays.</li>\n<li><strong>Search indexing</strong> through OpenSearch BM25 with index-time document expansion, so queries never pay for an LLM call.</li>\n<li><strong>AI orchestration</strong> through an Agent Service, RAG over pgvector, a daily model budget, and MCP-based tool governance.</li>\n<li><strong>Analytics processing</strong> through an idempotent event pipeline with deduplication and privacy-aware aggregation.</li>\n<li><strong>Email notification delivery</strong> through a state-machine-based dispatcher with leases, retry, backoff, and failure isolation.</li>\n</ul>\n\n<blockquote>\n<p><strong>Architecture thesis.</strong> The platform separates the <strong>source of truth</strong> from <strong>derived projections</strong>. PostgreSQL owns canonical content. Kafka distributes change events. OpenSearch, pgvector, analytics rollups, and notification state are independently maintained projections that can be rebuilt, replayed, or repaired without corrupting the core content model.</p>\n</blockquote>\n\n<p>The architecture prioritizes reliability, loose coupling, graceful degradation, observability, cost efficiency, and clear service ownership.</p>\n\n<hr />\n\n<h2 id=\"pp-context\">2. Product Context — Who Uses What</h2>\n\n<p>Four kinds of actors use the platform. The use-case view below shows which capability each one touches; the numbers match the five systems on the map.</p>\n\n<div class=\"mermaid\">\nflowchart LR\n    Visitor([\"Visitor / recruiter\"])\n    Subscriber([\"Subscriber\"])\n    Owner([\"Site owner\"])\n    Client([\"AI client<br/>Claude · Codex\"])\n\n    subgraph Platform[\"Portfolio Platform\"]\n        direction TB\n        UC1([\"Browse projects, blogs, CV\"])\n        UC2([\"Search content\"])\n        UC3([\"① Ask Mr. Pot\"])\n        UC4([\"④ See live visitor stats\"])\n        UC5([\"③ Get update emails\"])\n        UC6([\"② Write and publish\"])\n        UC7([\"④ Review visitors and alerts\"])\n        UC8([\"⑤ Call typed tools\"])\n    end\n\n    Visitor --> UC1\n    Visitor --> UC2\n    Visitor --> UC3\n    Visitor --> UC4\n    Subscriber --> UC5\n    Owner --> UC6\n    Owner --> UC7\n    Owner --> UC8\n    Client --> UC8\n</div>\n\n<table>\n<thead>\n<tr>\n<th>Capability</th>\n<th>What it does</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Portfolio browsing</td>\n<td>Visitors read projects, blogs, technical articles, life stories, and resume content. Lists are server-rendered so crawlers and no-JS clients see them.</td>\n</tr>\n<tr>\n<td>Admin content management</td>\n<td>The site owner creates, updates, publishes, rolls back, and archives content through an admin console or MCP tools.</td>\n</tr>\n<tr>\n<td>Search</td>\n<td>Natural phrases, abbreviations, typos, and related technical concepts all find the right article.</td>\n</tr>\n<tr>\n<td>AI chat assistant</td>\n<td>“Mr. Pot” answers questions from the portfolio's own content with sources, and reaches backend capabilities only through a governed tool gateway.</td>\n</tr>\n<tr>\n<td>Analytics and notifications</td>\n<td>The platform counts visits once, aggregates them for dashboards and the visitor globe, and emails subscribers when content is published.</td>\n</tr>\n</tbody>\n</table>\n\n<hr />\n\n<h2 id=\"pp-glance\">3. Architecture at a Glance</h2>\n\n<table>\n<thead>\n<tr>\n<th>Area</th>\n<th>Design Choice</th>\n<th>Why It Matters</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Write Path</td>\n<td>Content Service + PostgreSQL + Outbox</td>\n<td>Protects the canonical content model from downstream failures.</td>\n</tr>\n<tr>\n<td>Event Backbone</td>\n<td>Kafka</td>\n<td>Decouples content publishing from indexing, RAG, and notifications; decouples page tracking from aggregation.</td>\n</tr>\n<tr>\n<td>Search</td>\n<td>OpenSearch BM25 + generated search terms</td>\n<td>Improves recall without paying LLM cost at query time.</td>\n</tr>\n<tr>\n<td>AI</td>\n<td>Agent Service + RAG + MCP Gateway</td>\n<td>Separates reasoning from execution and prevents unsafe direct backend mutation.</td>\n</tr>\n<tr>\n<td>Analytics</td>\n<td>Kafka + Redis <code>SETNX</code> + durable inbox + PostgreSQL rollups</td>\n<td>At-least-once ingestion, counted exactly once in effect.</td>\n</tr>\n<tr>\n<td>Notifications</td>\n<td>Recipient state machine + leased dispatcher</td>\n<td>Safe retry, per-recipient failure isolation, and no double sends.</td>\n</tr>\n</tbody>\n</table>\n\n<h3>Container View — the Whole Platform on One Page</h3>\n\n<figure>\n<a href=\"https://www.yuqi.site/architecture\"><img src=\"https://www.yuqi.site/diagrams/overview-dark.svg\" alt=\"Portfolio Platform system architecture: a map of how Ask AI, content publishing, notifications, visitor analytics and the MCP tools connect, then one lane per system from the Next.js UI and its Vercel API routes to Cloud Run services, their data stores and Kafka topics\" loading=\"lazy\"></a>\n<figcaption><strong>System architecture.</strong> One lane per system, from the Next.js UI to Cloud Run services, data stores and Kafka topics. The diagram is generated from the same topology files the repository checks in CI. <a href=\"https://www.yuqi.site/architecture\">Open the interactive explorer →</a></figcaption>\n</figure>\n\n<blockquote>\n<p><strong>Architecture principle.</strong> Each capability sits behind an independently deployable service. Services talk through Kafka when eventual consistency is acceptable, and through synchronous APIs only when a user-facing request needs an immediate answer. One slow or failing downstream system cannot break publishing.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-boundaries\">4. Service Ownership and Boundaries</h2>\n\n<table>\n<thead>\n<tr>\n<th>Service</th>\n<th>Responsibility</th>\n<th style=\"text-align: right;\">Owns Data?</th>\n<th>Communication Style</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Frontend (Next.js)</td>\n<td>Portfolio UI, admin UI, chat widget, API routes, tracking edge</td>\n<td style=\"text-align: right;\">No</td>\n<td>HTTP, Kafka producer</td>\n</tr>\n<tr>\n<td>Content Service</td>\n<td>Content CRUD, publishing workflow, versioning, outbox and indexing jobs</td>\n<td style=\"text-align: right;\">Yes</td>\n<td>HTTP + Kafka</td>\n</tr>\n<tr>\n<td>Search Indexer</td>\n<td>Converts content events into OpenSearch documents</td>\n<td style=\"text-align: right;\">No</td>\n<td>Kafka consumer</td>\n</tr>\n<tr>\n<td>RAG Indexer</td>\n<td>Chunks and embeds content into pgvector for AI retrieval</td>\n<td style=\"text-align: right;\">No</td>\n<td>Kafka consumer</td>\n</tr>\n<tr>\n<td>Agent Runtime + Knowledge Service</td>\n<td>Guardrails, intent routing, retrieval, streamed generation, run telemetry</td>\n<td style=\"text-align: right;\">Yes</td>\n<td>HTTP (SSE) + MCP</td>\n</tr>\n<tr>\n<td>MCP Tool Gateway</td>\n<td>Tool registry, RBAC, risk gating, idempotency, audit logging</td>\n<td style=\"text-align: right;\">Yes</td>\n<td>HTTP</td>\n</tr>\n<tr>\n<td>Visitor Analytics</td>\n<td>Event ingestion, deduplication, sessions, rollups, alert rules</td>\n<td style=\"text-align: right;\">Yes</td>\n<td>Kafka consumer + HTTP</td>\n</tr>\n<tr>\n<td>Notification Service</td>\n<td>Subscriber matching, email dispatch, retry lifecycle</td>\n<td style=\"text-align: right;\">Yes</td>\n<td>Kafka consumer + scheduler</td>\n</tr>\n</tbody>\n</table>\n\n<blockquote>\n<p><strong>Design insight: avoid shared database coupling.</strong> Downstream services never mutate the Content Service's core tables. The Content Service owns canonical content; search, RAG, and notifications consume events and build their own projections. That keeps the system evolvable and makes derived data rebuildable.</p>\n</blockquote>\n\n<h3>Non-Functional Requirements</h3>\n\n<table>\n<thead>\n<tr>\n<th>Requirement</th>\n<th>Design Response</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Reliability</td>\n<td>Transactional outbox, leased retries, dead-letter states, idempotent consumers</td>\n</tr>\n<tr>\n<td>Scalability</td>\n<td>Kafka fan-out, independent consumers, stateless services</td>\n</tr>\n<tr>\n<td>Low Latency</td>\n<td>Cached reads with ETags, async indexing, streaming AI responses</td>\n</tr>\n<tr>\n<td>Cost Efficiency</td>\n<td>Index-time LLM enrichment, zero query-time LLM search, scale-to-zero services, a daily AI budget</td>\n</tr>\n<tr>\n<td>Consistency</td>\n<td>Strong local consistency for writes, eventual consistency for derived projections</td>\n</tr>\n<tr>\n<td>Failure Isolation</td>\n<td>Search, RAG, notification, and analytics fail independently</td>\n</tr>\n<tr>\n<td>Observability</td>\n<td>Structured logs, event IDs, audit trails, per-row retry state, operation timelines</td>\n</tr>\n<tr>\n<td>Privacy</td>\n<td>HMAC-hashed IPs, city-level geo, aggregate-only public views</td>\n</tr>\n</tbody>\n</table>\n\n<hr />\n\n<h2 id=\"pp-publish\">Deep Dive 1 — Content Publishing Pipeline ②</h2>\n\n<h3>The Problem</h3>\n\n<p>When the owner publishes a project or blog, several systems must react: search must update its document, RAG must regenerate embeddings, and subscribers may need an email. Calling them synchronously inside the publish request is fragile:</p>\n\n<ul>\n<li>If Search is unavailable, publishing fails.</li>\n<li>If Notification is slow, the admin request is slow.</li>\n<li>If the database commit succeeds but the Kafka publish fails, downstream systems miss the event.</li>\n<li>If Kafka publishes but the transaction rolls back, consumers process a phantom event.</li>\n</ul>\n\n<p>The system needs reliable event propagation without distributed transactions.</p>\n\n<h3>The Solution — a Transactional Outbox, Leased and Fenced</h3>\n\n<p>Publishing writes the new version, its outbox event, two indexing jobs and an audit row in <strong>one PostgreSQL transaction</strong>. There is no dual write to Kafka. Relays then replay rows until Kafka acknowledges them.</p>\n\n<div class=\"mermaid\">\nsequenceDiagram\n    autonumber\n    actor Operator\n    participant Content as Content Service\n    participant DB as PostgreSQL\n    participant Kafka\n    participant Workers as Index Workers\n    participant Notify as Notifications\n\n    Operator->>Content: publish(id, version) · JWT, owner role\n    critical one PostgreSQL transaction\n        Content->>DB: INSERT version snapshot\n        Content->>DB: INSERT outbox event\n        Content->>DB: INSERT search + RAG jobs\n        Content->>DB: INSERT audit row\n    end\n    Content-->>Operator: 200 published\n\n    loop relay every 10 s · leased jobs\n        Content->>DB: claim ready rows · FOR UPDATE SKIP LOCKED\n        Content-)Kafka: publish index event · key = type:id\n        Content->>Workers: POST /drain/{jobId} · wakes the consumer\n    end\n\n    par search projection\n        Kafka-)Workers: content.search.index.v1\n        Workers->>Workers: idempotent upsert into OpenSearch\n    and RAG projection\n        Kafka-)Workers: content.rag.index.v1\n        Workers->>Workers: chunk + embed, replace pgvector chunks\n    and subscriber fan-out\n        Kafka-)Notify: content.notification.*\n    end\n</div>\n\n<p class=\"project-tags\"><a href=\"https://www.yuqi.site/architecture#flows/publish-content\"><strong>▶ Step through this flow message by message</strong></a></p>\n\n<h3>What Is Written in That One Transaction</h3>\n\n<div class=\"mermaid\">\nclassDiagram\n    direction LR\n    class ContentVersion {\n        +UUID id\n        +String sourceType\n        +String sourceIdText\n        +int version\n        +Map snapshot\n        +String changeNote\n    }\n    class ContentEventOutbox {\n        +UUID id\n        +OutboxEventType eventType\n        +String topic\n        +Map payload\n        +OutboxStatus status\n        +int retryCount\n        +Instant nextRetryAt\n        +String idempotencyKey\n        +long version\n    }\n    class IndexingJob {\n        +UUID id\n        +JobType jobType\n        +JobStatus status\n        +int retryCount\n        +Instant nextRetryAt\n        +String idempotencyKey\n        +long version\n    }\n    class AuditLog {\n        +String actor\n        +AuditAction action\n        +Map beforeSnapshot\n        +Map afterSnapshot\n    }\n    class JobType {\n        <<enumeration>>\n        SEARCH_INDEX\n        RAG_INDEX\n    }\n    class JobStatus {\n        <<enumeration>>\n        PENDING\n        PROCESSING\n        DONE\n        FAILED\n        SKIPPED\n        DLQ\n    }\n    ContentVersion \"1\" --> \"1\" ContentEventOutbox : notification intent\n    ContentVersion \"1\" --> \"2\" IndexingJob : search + RAG\n    ContentVersion \"1\" --> \"1\" AuditLog : who changed what\n    IndexingJob --> JobType\n    IndexingJob --> JobStatus\n</div>\n\n<p>Every row carries a unique <code>idempotencyKey</code> that names the exact work, for example:</p>\n\n<pre><code class=\"language-text\">RAG_INDEX:PROJECT:7c3715bf-7722-4df5-9e83-5d7e9493ea2c:v8\nSEARCH_INDEX:PROJECT:7c3715bf-7722-4df5-9e83-5d7e9493ea2c:v8\n</code></pre>\n\n<h3>The Lifecycle of One Job</h3>\n\n<p>A relay does not “send and hope.” It claims rows with <code>FOR UPDATE SKIP LOCKED</code>, takes a lease by pushing <code>next_retry_at</code> into the future, and bumps a <code>version</code> column. A relay that outlives its lease cannot overwrite a newer claim.</p>\n\n<div class=\"mermaid\">\nstateDiagram-v2\n    [*] --> PENDING: written in the publish transaction\n    PENDING --> PROCESSING: relay claims the row, lease 300 s\n    PROCESSING --> DONE: consumer confirms the projection\n    PROCESSING --> FAILED: consumer reports an error\n    PROCESSING --> PROCESSING: lease expired, replayed safely\n    FAILED --> PROCESSING: backoff elapsed, 60 s doubling\n    FAILED --> DLQ: 8 attempts used\n    DLQ --> PENDING: operator retries\n    DONE --> [*]\n</div>\n\n<h3>Kafka Topic Design</h3>\n\n<p>The platform uses topic-level fan-out instead of one generic content topic because each downstream pipeline has different scaling, replay, and failure-handling needs.</p>\n\n<table>\n<thead>\n<tr>\n<th>Topic</th>\n<th>Consumer</th>\n<th>Purpose</th>\n<th>Operational Concern</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><code>content.search.index.v1</code></td>\n<td>Search Indexer</td>\n<td>Update the OpenSearch projection</td>\n<td>Replay for reindexing</td>\n</tr>\n<tr>\n<td><code>content.rag.index.v1</code></td>\n<td>RAG Indexer</td>\n<td>Chunk, embed, replace pgvector chunks</td>\n<td>Slower because of external embedding calls</td>\n</tr>\n<tr>\n<td><code>content.notification.article-updates.v1</code><br/><code>content.notification.feature-updates.v1</code><br/><code>content.notification.job-updates.v1</code></td>\n<td>Notification Service</td>\n<td>Notify the subscribers of each audience</td>\n<td>Strict deduplication required</td>\n</tr>\n</tbody>\n</table>\n\n<h3>Why This Design Works</h3>\n\n<ul>\n<li>If the transaction rolls back, no outbox row and no job exist: no phantom downstream work.</li>\n<li>If the transaction commits, the intent is durable in PostgreSQL until Kafka acknowledges it.</li>\n<li>If Kafka is temporarily unavailable, the relay retries with backoff.</li>\n<li>If a consumer sees the same event twice, the idempotency key makes the second one a no-op.</li>\n<li>The indexers scale to zero; the relay's drain call wakes them, so idle time costs nothing.</li>\n</ul>\n\n<blockquote>\n<p><strong>Architecture decision.</strong> The platform chooses <strong>at-least-once delivery + idempotent consumers</strong> instead of trying to enforce global exactly-once behavior across PostgreSQL, Kafka, OpenSearch, external AI APIs, and email providers. Reliable delivery with safe retries is more achievable and more debuggable than distributed exactly-once semantics.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-search\">Deep Dive 2 — Search Architecture</h2>\n\n<h3>The Problem</h3>\n\n<p>Portfolio search has to handle more than exact keyword matching. A user may type the left column; the relevant document contains the right one.</p>\n\n<table>\n<thead>\n<tr>\n<th>User types</th>\n<th>Document says</th>\n</tr>\n</thead>\n<tbody>\n<tr><td><code>k8s</code></td><td>Kubernetes</td></tr>\n<tr><td><code>spring async event</code></td><td>event-driven architecture</td></tr>\n<tr><td><code>vector search</code></td><td>pgvector</td></tr>\n<tr><td><code>system design outbox</code></td><td>transactional outbox pattern</td></tr>\n<tr><td><code>kub</code></td><td>Kubernetes</td></tr>\n</tbody>\n</table>\n\n<p>A basic SQL <code>ILIKE</code> search misses these relationships and offers no ranking, stemming, or relevance tuning.</p>\n\n<h3>The Solution — Spend the LLM Once, at Index Time</h3>\n\n<div class=\"mermaid\">\nflowchart LR\n    subgraph Write[\"Index time — once per publish\"]\n        direction LR\n        Topic[\"content.search.index.v1\"]\n        Indexer[\"Search Indexer\"]\n        Expand[\"LLM document expansion<br/>15–40 search terms\"]\n        Doc[\"OpenSearch document<br/>+ search_terms\"]\n        Topic --> Indexer\n        Indexer --> Expand\n        Expand -->|fail-open| Indexer\n        Indexer --> Doc\n    end\n\n    subgraph Read[\"Query time — no LLM, no embedding\"]\n        direction LR\n        Query[\"User query\"]\n        Fuzzy[\"best_fields<br/>fuzziness AUTO\"]\n        Prefix[\"phrase_prefix<br/>partial words\"]\n        Rank[\"BM25 ranking\"]\n        Results[\"Ranked results\"]\n        Query --> Fuzzy\n        Query --> Prefix\n        Fuzzy --> Rank\n        Prefix --> Rank\n        Rank --> Results\n    end\n\n    Doc -.->|indexed fields| Rank\n</div>\n\n<h3>Three Layers of Recall</h3>\n\n<table>\n<thead>\n<tr>\n<th>Layer</th>\n<th>When</th>\n<th>What it adds</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1. BM25 full-text ranking</td>\n<td>Query time</td>\n<td>Weighted fields: <code>title^3</code>, <code>summary^2</code>, <code>tags^2</code>, <code>search_terms^1.5</code>, <code>content</code>, <code>category</code>; English analyzer for stemming.</td>\n</tr>\n<tr>\n<td>2. Index-time document expansion</td>\n<td>Publish time</td>\n<td>A Doc2Query-style step asks an LLM for keywords, synonyms, abbreviations, related technologies and likely question phrasings, and stores them in <code>search_terms</code>.</td>\n</tr>\n<tr>\n<td>3. Fuzzy + phrase-prefix matching</td>\n<td>Query time</td>\n<td>Typos within two edits still match; partial words such as <code>kub</code> reach “Kubernetes”.</td>\n</tr>\n</tbody>\n</table>\n\n<p>The benefit is cost control. The platform pays one cheap model call per document at indexing time instead of paying for every user query. A search for <code>k8s deployment</code> finds a Kubernetes article because “k8s” was written into <code>search_terms</code> when the article was published, not because anything was called during the search.</p>\n\n<h3>Failure Handling — Fail Open</h3>\n\n<ul>\n<li>If the model is unavailable, the indexer still writes the document, without generated terms.</li>\n<li>Publishing does not fail, and basic search still works.</li>\n<li>Search quality may degrade temporarily; a reindex regenerates the terms later.</li>\n</ul>\n\n<blockquote>\n<p><strong>Insight.</strong> Search enrichment is a quality improvement, not a correctness requirement. The source of truth remains PostgreSQL and OpenSearch is a projection, so the right behavior is to index minimally and repair enrichment asynchronously, never to fail publishing.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-ai\">Deep Dive 3 — Ask AI: a Grounded Answer Inside a Budget ①</h2>\n\n<h3>The Problem</h3>\n\n<p>A public chat assistant on a personal site has three ways to go wrong: it can invent facts about the owner, it can be talked into unsafe output, and it can run up an unbounded model bill. Mr. Pot is designed so that each of these has an explicit stop.</p>\n\n<h3>The Flow</h3>\n\n<div class=\"mermaid\">\nsequenceDiagram\n    autonumber\n    actor Visitor\n    participant Edge as Next.js API route\n    participant Agent as Agent Runtime\n    participant Redis\n    participant Knowledge as Knowledge Service\n    participant Vec as pgvector\n    participant LLM as LLM API\n\n    Visitor->>Edge: POST /api/agent/chat · opens an SSE stream\n    Edge->>Agent: stream(query, identity)\n    Agent->>Redis: reserve daily budget · atomic Lua script\n    break daily budget exhausted\n        Agent-->>Visitor: budget notice, run ends\n    end\n    Agent->>Redis: load recent turns · 30-min sliding TTL\n    Agent->>LLM: input safety check\n    break unsafe input\n        Agent-->>Visitor: safe refusal\n    end\n    Agent->>LLM: plan route (intent) · structured output\n    Agent->>Knowledge: search(query, top 6)\n    alt embedding and store respond\n        Knowledge->>Vec: match_current_knowledge_v2 · cosine, min 0.35\n        Knowledge-->>Agent: evidence + canonical URLs\n    else any step fails\n        Knowledge-->>Agent: error, no stale fallback\n        Agent->>Agent: answer without evidence, failure logged\n    end\n    Agent->>LLM: grounded generation\n    Agent->>LLM: output safety check\n    loop each chunk\n        Agent-->>Visitor: SSE answer event\n    end\n    Agent->>Agent: INSERT run events into the run outbox\n</div>\n\n<p class=\"project-tags\"><a href=\"https://www.yuqi.site/architecture#flows/ask-agent\"><strong>▶ Step through this flow message by message</strong></a></p>\n\n<h3>One Run as a State Machine</h3>\n\n<div class=\"mermaid\">\nstateDiagram-v2\n    [*] --> Requested: question arrives over SSE\n    Requested --> Guarding: daily budget reserved\n    Requested --> Stopped: daily budget exhausted\n    Guarding --> Retrieving: input is safe, route planned\n    Guarding --> Stopped: unsafe input, refusal sent\n    Retrieving --> Generating: evidence found\n    Retrieving --> Generating: retrieval failed, no evidence\n    Generating --> Validating: draft held back\n    Validating --> Answered: output passes, stream to visitor\n    Validating --> Stopped: output fails validation, draft withheld\n    Answered --> [*]\n    Stopped --> [*]\n</div>\n\n<table>\n<thead>\n<tr>\n<th>Risk</th>\n<th>Control</th>\n<th>Where</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Invented facts</td>\n<td>Answers are generated from retrieved, public, current evidence with canonical source URLs; without evidence the answer says so.</td>\n<td>Knowledge Service + pgvector chunks written by publishing</td>\n</tr>\n<tr>\n<td>Unsafe input or output</td>\n<td>Safety checks on both sides; the draft is held until validation passes.</td>\n<td>Agent Runtime</td>\n</tr>\n<tr>\n<td>Unbounded cost</td>\n<td>The daily model budget is reserved atomically before any model work; when it is used up, the run ends with a notice.</td>\n<td>Redis</td>\n</tr>\n<tr>\n<td>Telemetry slowing answers</td>\n<td>Run events go through an outbox and are written to the search index in batches, off the request path.</td>\n<td>Run outbox</td>\n</tr>\n</tbody>\n</table>\n\n<blockquote>\n<p><strong>Insight.</strong> Retrieval is a dependency that is allowed to fail. When the embedding call or the vector store is down, the agent answers without evidence and logs the failure rather than returning an error. It also refuses to serve stale chunks, because a confidently wrong answer about a person is worse than a modest one.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-mcp\">Deep Dive 4 — MCP Tool Governance ⑤</h2>\n\n<h3>The Problem</h3>\n\n<p>The assistant, and external AI clients such as Claude and Codex, should be able to use backend capabilities. Letting a model call backend APIs directly is unsafe:</p>\n\n<ul>\n<li>The model calls the wrong endpoint, or retries a mutation and duplicates side effects.</li>\n<li>The model attempts a high-risk action without confirmation, or bypasses authorization.</li>\n<li>Internal APIs become reachable through prompt injection or tool misuse.</li>\n</ul>\n\n<p>The AI system must treat the LLM as a reasoning layer, not as a trusted execution layer.</p>\n\n<h3>The Flow — One Policy Point</h3>\n\n<div class=\"mermaid\">\nsequenceDiagram\n    autonumber\n    actor Client as MCP client\n    participant Edge as Next.js edge\n    participant Server as MCP Server\n    participant Gateway as Tool Gateway\n    participant Service as Domain service\n\n    Client->>Edge: POST /mcp · JSON-RPC tools/call\n    Edge->>Server: rewrite to Cloud Run · origin stays hidden\n    Server->>Server: validate envelope + bounds\n    break rate limit exceeded\n        Server-->>Client: JSON-RPC error (429)\n    end\n    Server->>Gateway: invoke(tool, args)\n    Gateway->>Gateway: registry + RBAC + risk level\n    opt mutating tool, /mcp/admin only\n        Gateway-->>Client: confirmation required\n    end\n    Gateway->>Gateway: Idempotency-Key check\n    Gateway->>Service: typed, bounded call\n    Service-->>Gateway: rows\n    Gateway->>Gateway: sanitize result · secrets and internal fields removed\n    Gateway-->>Server: typed result\n    Server-->>Client: tool result\n</div>\n\n<p class=\"project-tags\"><a href=\"https://www.yuqi.site/architecture#flows/execute-mcp\"><strong>▶ Step through this flow</strong></a> <a href=\"https://www.yuqi.site/mcp-guide#playground\"><strong>▶ Make a real tool call in the playground</strong></a></p>\n\n<h3>Every Tool Is a Typed Contract</h3>\n\n<div class=\"mermaid\">\nclassDiagram\n    direction LR\n    class ToolDefinition {\n        +String name\n        +ToolMode mode\n        +String requiredRole\n        +RiskLevel riskLevel\n        +boolean dryRunSupported\n        +boolean confirmRequired\n        +String confirmationMethod\n        +List~ParameterSpec~ parameters\n        +Endpoint endpoint\n    }\n    class ParameterSpec {\n        +String name\n        +String type\n        +boolean required\n        +Integer minLength\n        +Integer maxLength\n    }\n    class Endpoint {\n        +String target\n        +String method\n        +String path\n    }\n    class ToolMode {\n        <<enumeration>>\n        READ\n        WRITE\n    }\n    class RiskLevel {\n        <<enumeration>>\n        LOW\n        MEDIUM\n        HIGH\n        CRITICAL\n    }\n    class RiskGateValidator {\n        +check(tool, args) Outcome\n    }\n    ToolDefinition \"1\" *-- \"many\" ParameterSpec\n    ToolDefinition \"1\" *-- \"1\" Endpoint\n    ToolDefinition --> ToolMode\n    ToolDefinition --> RiskLevel\n    RiskGateValidator ..> ToolDefinition : enforces\n</div>\n\n<table>\n<thead>\n<tr>\n<th>Tool</th>\n<th>Mode</th>\n<th>Risk</th>\n<th>Minimum role</th>\n<th>Gate</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><code>admin.get_content</code></td>\n<td>READ</td>\n<td>LOW</td>\n<td>VIEWER</td>\n<td>Allowed after authorization</td>\n</tr>\n<tr>\n<td><code>admin.update_content</code></td>\n<td>WRITE</td>\n<td>MEDIUM</td>\n<td>EDITOR</td>\n<td>Schema-validated, idempotency key required, audited with before / after snapshots</td>\n</tr>\n<tr>\n<td><code>resume.update_draft</code></td>\n<td>WRITE</td>\n<td>HIGH</td>\n<td>ADMIN</td>\n<td>Requires <code>_confirmed=true</code> or <code>dryRun=true</code></td>\n</tr>\n</tbody>\n</table>\n\n<p>Roles are ordered VIEWER → EDITOR → PUBLISHER → ADMIN, and a tool with no registered role is treated as ADMIN-only: deny by default.</p>\n\n<blockquote>\n<p><strong>Architecture decision.</strong> The LLM can reason about what should happen, but the gateway decides what is allowed to happen. Separating intelligence from authority is the key safety boundary for production AI systems. This very article is edited through that gateway: each change lands as one audited <code>UPDATE</code> with a before and after snapshot.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-analytics\">Deep Dive 5 — Real-Time Analytics Pipeline ④</h2>\n\n<h3>The Problem</h3>\n\n<p>The platform tracks visitor activity for page-view counts, content popularity, the 3D visitor globe, traffic trends, and admin dashboards. It has to be reliable, counted once, and privacy-aware: a personal site has no business knowing precisely who or where a visitor is.</p>\n\n<h3>The Flow</h3>\n\n<div class=\"mermaid\">\nsequenceDiagram\n    autonumber\n    actor Browser\n    participant Edge as Next.js /api/track\n    participant Kafka\n    participant Agg as Visitor Analytics\n    participant Redis\n    participant DB as PostgreSQL rollups\n\n    Browser->>Edge: POST /api/track · keepalive beacon\n    break rate limited or consent denied\n        Edge-->>Browser: 429 / 204, dropped\n    end\n    Edge->>Edge: geo-snap to city · eventId = UUIDv7\n    alt Kafka accepts\n        Edge-)Kafka: produce raw event · key = eventId\n    else produce fails\n        Edge->>Edge: fallback, direct PostgreSQL insert with the same eventId\n    end\n    Edge-->>Browser: 200 accepted\n\n    Kafka-)Agg: poll batch of up to 100 · manual ack\n    loop each record\n        Agg->>Redis: SETNX eventId · duplicates dropped\n    end\n    critical one PostgreSQL transaction\n        Agg->>DB: claim events in the durable inbox\n        Agg->>DB: upsert sessions + 5-min / daily rollups\n    end\n    Agg->>Kafka: ack after commit · on failure, seek + retry\n\n    Browser->>Edge: GET /api/analytics/visits/summary · CDN caches 60 s\n    Edge->>Agg: GET /visits/summary · If-None-Match\n    alt ETag matches\n        Agg-->>Edge: 304 Not Modified\n    else data changed\n        Agg-->>Edge: 200 + weak ETag\n    end\n    Edge-->>Browser: proxied response\n</div>\n\n<p class=\"project-tags\"><a href=\"https://www.yuqi.site/architecture#flows/track-visitor\"><strong>▶ Step through this flow</strong></a> <a href=\"https://www.yuqi.site/analytics\"><strong>▶ See the result on the live globe</strong></a></p>\n\n<h3>Counting Once — Two Gates, Not One</h3>\n\n<p>Kafka delivers at least once, so the same event can arrive twice. A cache key alone is not enough, because a cache can be flushed. The aggregator therefore uses a fast gate and a durable gate.</p>\n\n<div class=\"mermaid\">\nflowchart TD\n    Event[\"Consume analytics event\"]\n    Parse{\"Parseable?\"}\n    DLQ[\"Dead-letter to<br/>analytics.events.dlq\"]\n    Fast{\"Redis SETNX eventId<br/>new?\"}\n    Skip[\"Skip duplicate\"]\n    Inbox{\"Durable inbox claim<br/>in PostgreSQL, new?\"}\n    Upsert[\"Upsert sessions and rollups<br/>same transaction\"]\n    Ack[\"Ack Kafka offset after commit\"]\n\n    Event --> Parse\n    Parse -- No --> DLQ --> Ack\n    Parse -- Yes --> Fast\n    Fast -- No --> Skip --> Ack\n    Fast -- Yes --> Inbox\n    Inbox -- No --> Skip\n    Inbox -- Yes --> Upsert --> Ack\n</div>\n\n<h3>Privacy Design</h3>\n\n<table>\n<thead>\n<tr>\n<th>Data</th>\n<th>Strategy</th>\n<th>Reason</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>IP address</td>\n<td>HMAC-SHA256 hash for everything downstream; the raw value is confined to a short-lived private tier</td>\n<td>Approximate uniqueness without carrying raw IPs through sessions, rollups, or dashboards</td>\n</tr>\n<tr>\n<td>Location</td>\n<td>City level from edge headers, coordinates rounded to about 11 km, aggregated per metro area</td>\n<td>Supports the globe without pointing at a street</td>\n</tr>\n<tr>\n<td>User identity</td>\n<td>No persistent identity required for public visitors</td>\n<td>Avoids unnecessary tracking</td>\n</tr>\n<tr>\n<td>Event ID</td>\n<td>UUIDv7 assigned at the edge</td>\n<td>Time-sortable, and doubles as the de-duplication key on both the Kafka and the fallback path</td>\n</tr>\n<tr>\n<td>Aggregation</td>\n<td>5-minute and daily rollups over raw detail</td>\n<td>Fast dashboard queries and less sensitive data retained</td>\n</tr>\n</tbody>\n</table>\n\n<h3>Graceful Degradation</h3>\n\n<ul>\n<li><strong>Preferred path:</strong> Kafka ingestion.</li>\n<li><strong>Fallback path:</strong> a direct database insert carrying the same event ID, so a later replay cannot double count.</li>\n<li><strong>Worst case:</strong> analytics quality degrades, but portfolio browsing is unaffected.</li>\n</ul>\n\n<blockquote>\n<p><strong>Insight.</strong> Analytics is important, but it is not on the critical user path. The platform preserves the visitor experience even when analytics infrastructure is degraded: product availability is deliberately ranked above perfect telemetry completeness.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-notify\">Deep Dive 6 — Notification Service ③</h2>\n\n<h3>The Problem</h3>\n\n<p>When content is published, subscribers may need an email. The system must handle many subscribers, provider failures, duplicate Kafka events, per-recipient retry, and failure isolation. A single Kafka event must not send all emails synchronously; that would make the pipeline slow and fragile.</p>\n\n<h3>The Flow — Fan Out First, Send Later</h3>\n\n<div class=\"mermaid\">\nsequenceDiagram\n    autonumber\n    participant Kafka\n    participant Notify as Notifications\n    participant Ledger as Delivery ledger (PostgreSQL)\n    participant SMTP as Email (SMTP)\n\n    Kafka-)Notify: notification intent · emitted by the outbox relay\n    alt unparseable or invalid\n        Notify-)Kafka: send to DLQ, commit offset\n    else idempotency key already DONE\n        Notify->>Notify: skip duplicate · redelivery is a no-op\n    else new event\n        critical one PostgreSQL transaction\n            Notify->>Ledger: INSERT audit row · idempotency_key UNIQUE\n            Notify->>Ledger: fan out recipient rows · active subscribers + preferences\n        end\n        Notify->>Kafka: commit offset · on DB error, no commit and Kafka redelivers\n    end\n\n    loop dispatcher tick\n        Notify->>Ledger: claim up to 20 EMAIL rows · FOR UPDATE SKIP LOCKED, lease 10 min\n        loop each claimed recipient\n            Notify->>SMTP: send · Idempotency-Key\n            alt accepted\n                Notify->>Ledger: status = SENT\n            else provider error\n                Notify->>Ledger: retry_count + 1 · rescheduled, max 5 attempts\n            end\n        end\n    end\n</div>\n\n<p class=\"project-tags\"><a href=\"https://www.yuqi.site/architecture#flows/send-notification\"><strong>▶ Step through this flow message by message</strong></a></p>\n\n<h3>Recipient State Machine</h3>\n\n<p>Each recipient row is its own small state machine, so one bad address never blocks the rest of the batch.</p>\n\n<div class=\"mermaid\">\nstateDiagram-v2\n    [*] --> PENDING: fan-out inserts the row\n    PENDING --> SENDING: dispatcher claims it, lease 10 min\n    SENDING --> SENT: provider accepts\n    SENDING --> FAILED: provider error, backoff scheduled\n    FAILED --> SENDING: backoff elapsed\n    SENDING --> UNKNOWN: lease expired mid-send\n    PENDING --> SKIPPED: subscriber no longer active\n    SENT --> READ: marked read in the site inbox\n    FAILED --> [*]: 5 attempts used\n    UNKNOWN --> [*]: verify before any retry\n    SKIPPED --> [*]\n    READ --> [*]\n</div>\n\n<h3>Claiming a Batch</h3>\n\n<pre><code class=\"language-sql\">WITH picked AS (\n    SELECT id\n      FROM notification_recipients\n     WHERE channel = 'EMAIL'\n       AND status IN ('PENDING', 'FAILED')\n       AND (next_retry_at IS NULL OR next_retry_at &lt;= now())\n       AND retry_count &lt; 5\n     ORDER BY created_at\n     LIMIT 20\n       FOR UPDATE SKIP LOCKED\n)\nUPDATE notification_recipients r\n   SET next_retry_at = now() + interval '10 minutes'   -- the lease\n  FROM picked\n WHERE r.id = picked.id\nRETURNING r.*;\n</code></pre>\n\n<p>Multiple workers can run in parallel without sending the same email twice. Every later status update is conditional on the lease the worker was given, so a worker that lost its lease cannot mark a row.</p>\n\n<h3>Backoff Policy</h3>\n\n<table>\n<thead>\n<tr>\n<th>After failure</th>\n<th>1st</th>\n<th>2nd</th>\n<th>3rd</th>\n<th>4th</th>\n<th>5th</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Next attempt in</td>\n<td>60 s</td>\n<td>120 s</td>\n<td>240 s</td>\n<td>480 s</td>\n<td>none: stays FAILED, inspectable and replayable by an operator</td>\n</tr>\n</tbody>\n</table>\n\n<blockquote>\n<p><strong>Insight: the honest state is UNKNOWN.</strong> If a worker dies after handing a message to the provider but before recording the result, nobody knows whether the email left. Retrying blindly risks a duplicate; marking it sent risks a silent loss. The row is parked as UNKNOWN until delivery is verified. That is “at most once per recipient” taken seriously.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-reliability\">Deep Dive 7 — Reliability and Failure Handling</h2>\n\n<h3>End-to-End Delivery Semantics</h3>\n\n<p>The system uses at-least-once messaging with idempotent side effects, which is more practical than global exactly-once behavior across databases, Kafka, APIs, and third-party providers.</p>\n\n<div class=\"mermaid\">\nflowchart LR\n    Producer[\"Producer\"]\n    Outbox[\"Transactional outbox<br/>durable intent\"]\n    Relay[\"Leased relay<br/>retry + backoff\"]\n    Kafka[\"Kafka<br/>at-least-once\"]\n    Consumer[\"Consumer\"]\n    Dedup{\"Idempotency<br/>check\"}\n    Effect[\"Side effect<br/>index · email · rollup\"]\n    Park[\"Parked for an operator<br/>DLQ / FAILED / UNKNOWN\"]\n\n    Producer --> Outbox\n    Outbox --> Relay\n    Relay --> Kafka\n    Kafka --> Consumer\n    Consumer --> Dedup\n    Dedup -- new --> Effect\n    Dedup -- seen --> Consumer\n    Relay -. attempts used .-> Park\n    Consumer -. poison event .-> Park\n</div>\n\n<h3>Failure Scenarios</h3>\n\n<table>\n<thead>\n<tr>\n<th>Failure</th>\n<th>Handling</th>\n<th>System Behavior</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>DB transaction rolls back</td>\n<td>No outbox event is created</td>\n<td>No phantom downstream work</td>\n</tr>\n<tr>\n<td>Kafka publish fails</td>\n<td>Relay retries with backoff</td>\n<td>Event remains durable in PostgreSQL</td>\n</tr>\n<tr>\n<td>Relay crashes after claiming</td>\n<td>Lease expires, another relay replays</td>\n<td>Version bump fences out the stale relay</td>\n</tr>\n<tr>\n<td>Consumer crashes before committing its offset</td>\n<td>Kafka redelivers</td>\n<td>Idempotency key makes the replay a no-op</td>\n</tr>\n<tr>\n<td>Search indexing keeps failing</td>\n<td>Backoff, then DLQ state after 8 attempts</td>\n<td>Search projection lags; an operator retries with one tool call</td>\n</tr>\n<tr>\n<td>LLM enrichment fails</td>\n<td>Index without enrichment</td>\n<td>Search remains functional</td>\n</tr>\n<tr>\n<td>Retrieval fails for Ask AI</td>\n<td>Answer without evidence, failure logged</td>\n<td>Chat stays available</td>\n</tr>\n<tr>\n<td>Email provider fails</td>\n<td>Retry with exponential backoff</td>\n<td>Per-recipient retry isolation</td>\n</tr>\n<tr>\n<td>Poison event appears</td>\n<td>Route to a dead-letter topic</td>\n<td>Pipeline keeps processing healthy events</td>\n</tr>\n<tr>\n<td>Kafka unavailable for analytics</td>\n<td>Direct database insert with the same event ID</td>\n<td>Visitor experience preserved, no double count later</td>\n</tr>\n<tr>\n<td>Daily AI budget used up</td>\n<td>Run ends with a notice before any model call</td>\n<td>Cost stays bounded</td>\n</tr>\n</tbody>\n</table>\n\n<h3>Two Kinds of Dead Letter</h3>\n\n<table>\n<thead>\n<tr>\n<th>Kind</th>\n<th>Where it lives</th>\n<th>Used for</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Dead-letter <strong>state</strong></td>\n<td>A <code>DLQ</code> status on the outbox or job row in PostgreSQL</td>\n<td>Work the platform created and could not complete after 8 attempts. It stays queryable, with its last error, and can be retried or replayed from the admin tools.</td>\n</tr>\n<tr>\n<td>Dead-letter <strong>topic</strong></td>\n<td>A Kafka topic such as <code>analytics.events.dlq</code></td>\n<td>Records a consumer cannot even parse. They are moved aside so the partition keeps flowing.</td>\n</tr>\n</tbody>\n</table>\n\n<hr />\n\n<h2 id=\"pp-consistency\">Deep Dive 8 — Data Consistency Model</h2>\n\n<div class=\"mermaid\">\nflowchart TB\n    ContentDB[(\"PostgreSQL<br/>source of truth\")]\n    Kafka{{\"Kafka events\"}}\n    Search[(\"OpenSearch<br/>search projection\")]\n    Vector[(\"pgvector<br/>RAG projection\")]\n    Notify[(\"Delivery ledger<br/>notification projection\")]\n    Ask[\"① Ask AI reads\"]\n    Find[\"Site search reads\"]\n\n    ContentDB -->|outbox relay| Kafka\n    Kafka --> Search\n    Kafka --> Vector\n    Kafka --> Notify\n    Vector -.-> Ask\n    Search -.-> Find\n    ContentDB -. rebuild / reindex .-> Search\n    ContentDB -. rebuild / reindex .-> Vector\n</div>\n\n<p>The Content Service database is the source of truth for portfolio content. OpenSearch, pgvector, and notification rows are derived projections, which means they can be rebuilt from source data if needed.</p>\n\n<p>The platform accepts eventual consistency for derived systems:</p>\n\n<ul>\n<li>A blog is published immediately.</li>\n<li>Search updates seconds later.</li>\n<li>RAG chunks update after embedding.</li>\n<li>Notifications send asynchronously.</li>\n</ul>\n\n<blockquote>\n<p><strong>Architecture decision.</strong> The publish request never blocks on search indexing, embedding generation, or email delivery. Those are projections and side effects; blocking on them would reduce reliability and increase user-facing latency.</p>\n</blockquote>\n\n<hr />\n\n<h2 id=\"pp-deploy\">Deep Dive 9 — Deployment Architecture</h2>\n\n<div class=\"mermaid\">\nflowchart TB\n    subgraph Vercel[\"Vercel\"]\n        FE[\"Next.js UI + API routes\"]\n    end\n\n    subgraph CloudRun[\"Google Cloud Run — min 0–1, max 1–2 instances, CPU per request\"]\n        Content[\"Content Service\"]\n        Agent[\"Agent Runtime + Knowledge\"]\n        Idx[\"Search + RAG indexers<br/>scale to zero\"]\n        Analytics[\"Visitor Analytics + Alerts\"]\n        Notify[\"Notification Service\"]\n        Mcp[\"MCP Server + Tool Gateway\"]\n    end\n\n    subgraph Data[\"Managed data infrastructure\"]\n        Kafka{{\"Kafka\"}}\n        OS[(\"OpenSearch\")]\n        Redis[(\"Redis\")]\n        PG[(\"PostgreSQL + pgvector\")]\n    end\n\n    subgraph External[\"External APIs\"]\n        LLM[\"LLM API\"]\n        Email[\"Email (SMTP)\"]\n    end\n\n    FE --> Content\n    FE --> Agent\n    FE --> Analytics\n    FE --> Mcp\n    FE --> Kafka\n\n    Content --> PG\n    Content --> Kafka\n    Idx --> Kafka\n    Idx --> OS\n    Idx --> PG\n    Agent --> PG\n    Agent --> Redis\n    Agent --> LLM\n    Analytics --> Kafka\n    Analytics --> Redis\n    Analytics --> PG\n    Notify --> Kafka\n    Notify --> PG\n    Notify --> Email\n    Mcp --> Content\n</div>\n\n<table>\n<thead>\n<tr>\n<th>Concern</th>\n<th>How it is handled</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Delivery</td>\n<td>GitHub Actions (OIDC) → Cloud Build → Cloud Run for the services; the front end deploys on Vercel, and a CI job verifies the production release.</td>\n</tr>\n<tr>\n<td>Database migrations</td>\n<td>Flyway, version-controlled and shipped with the release rather than applied by hand.</td>\n</tr>\n<tr>\n<td>Scale to zero</td>\n<td>Event-driven indexers sleep until the relay's drain call wakes them.</td>\n</tr>\n<tr>\n<td>Kubernetes</td>\n<td>Not used today. <strong>ADR-001: Cloud Run today, Kubernetes as the exit path</strong> — spiky, low traffic and one maintainer make scale-to-zero and per-request billing cheaper than an always-on cluster. Every service is an OCI image with health endpoints, so the move to GKE is mapped out for when steady traffic justifies it.</td>\n</tr>\n</tbody>\n</table>\n\n<hr />\n\n<h2 id=\"pp-stack\">Technology Stack</h2>\n\n<table>\n<thead>\n<tr>\n<th>Layer</th>\n<th>Technology</th>\n<th>Purpose</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Frontend</td>\n<td>Next.js, TypeScript, Vercel</td>\n<td>Portfolio UI, admin dashboard, chat widget, API routes</td>\n</tr>\n<tr>\n<td>Backend</td>\n<td>Spring Boot 3, Java 21</td>\n<td>Microservices</td>\n</tr>\n<tr>\n<td>Messaging</td>\n<td>Kafka</td>\n<td>Event streaming, fan-out, async processing</td>\n</tr>\n<tr>\n<td>Database</td>\n<td>PostgreSQL</td>\n<td>Content, outbox, notification state, analytics rollups</td>\n</tr>\n<tr>\n<td>Vector Search</td>\n<td>pgvector</td>\n<td>RAG chunks and embeddings</td>\n</tr>\n<tr>\n<td>Search</td>\n<td>OpenSearch</td>\n<td>Full-text search, BM25, agent run traces</td>\n</tr>\n<tr>\n<td>Cache</td>\n<td>Redis (Valkey)</td>\n<td>Deduplication, rate limiting, AI budget, chat memory</td>\n</tr>\n<tr>\n<td>AI</td>\n<td>Gemini, OpenAI</td>\n<td>Intent routing, chat, enrichment, embeddings</td>\n</tr>\n<tr>\n<td>Tooling</td>\n<td>MCP</td>\n<td>Controlled AI tool execution</td>\n</tr>\n<tr>\n<td>Infrastructure</td>\n<td>Cloud Run, Vercel, Flyway, GitHub Actions</td>\n<td>Deployment and migrations</td>\n</tr>\n</tbody>\n</table>\n\n<h2 id=\"pp-patterns\">Production Reliability Patterns</h2>\n\n<table>\n<thead>\n<tr>\n<th>Pattern</th>\n<th>Used In</th>\n<th>Why It Matters</th>\n<th>See</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Transactional Outbox</td>\n<td>Content Service</td>\n<td>Prevents DB/Kafka dual-write inconsistency</td>\n<td><a href=\"#pp-publish\">Deep Dive 1</a></td>\n</tr>\n<tr>\n<td>Lease + Fencing</td>\n<td>Relays, email dispatcher</td>\n<td>A stale worker cannot overwrite a newer claim</td>\n<td><a href=\"#pp-publish\">1</a>, <a href=\"#pp-notify\">6</a></td>\n</tr>\n<tr>\n<td>Idempotent Consumer</td>\n<td>Kafka consumers</td>\n<td>Makes redelivery safe</td>\n<td><a href=\"#pp-reliability\">Deep Dive 7</a></td>\n</tr>\n<tr>\n<td>Dead Letter</td>\n<td>Outbox, indexing jobs, consumers</td>\n<td>Isolates poison work without losing it</td>\n<td><a href=\"#pp-reliability\">Deep Dive 7</a></td>\n</tr>\n<tr>\n<td>Exponential Backoff</td>\n<td>Relays, email dispatch</td>\n<td>Prevents provider overload</td>\n<td><a href=\"#pp-notify\">Deep Dive 6</a></td>\n</tr>\n<tr>\n<td>SETNX + Durable Inbox</td>\n<td>Analytics</td>\n<td>Counts each event once, even across a cache flush</td>\n<td><a href=\"#pp-analytics\">Deep Dive 5</a></td>\n</tr>\n<tr>\n<td>Source-of-Truth + Projection</td>\n<td>Search and RAG</td>\n<td>Enables rebuildable derived data</td>\n<td><a href=\"#pp-consistency\">Deep Dive 8</a></td>\n</tr>\n<tr>\n<td>Fail-Open Enrichment</td>\n<td>Search Indexer</td>\n<td>LLM failure does not block indexing</td>\n<td><a href=\"#pp-search\">Deep Dive 2</a></td>\n</tr>\n<tr>\n<td>Graceful Degradation</td>\n<td>Analytics tracking, Ask AI retrieval</td>\n<td>A dependency outage lowers quality, not availability</td>\n<td><a href=\"#pp-analytics\">5</a>, <a href=\"#pp-ai\">3</a></td>\n</tr>\n<tr>\n<td>Budget Reservation</td>\n<td>Agent Runtime</td>\n<td>Bounds model spend before work starts</td>\n<td><a href=\"#pp-ai\">Deep Dive 3</a></td>\n</tr>\n<tr>\n<td>RBAC Tool Gateway + Audit</td>\n<td>MCP</td>\n<td>Prevents unsafe backend mutation and makes every tool call traceable</td>\n<td><a href=\"#pp-mcp\">Deep Dive 4</a></td>\n</tr>\n</tbody>\n</table>\n\n<hr />\n\n<h2 id=\"pp-outcomes\">Engineering Outcomes</h2>\n\n<p>This platform demonstrates several production-level engineering capabilities:</p>\n\n<ul>\n<li>Designing event-driven systems with Kafka.</li>\n<li>Applying the Transactional Outbox pattern correctly, including leases and fencing.</li>\n<li>Building idempotent consumers and retryable pipelines.</li>\n<li>Separating source-of-truth data from derived projections.</li>\n<li>Implementing practical search using BM25 and index-time expansion.</li>\n<li>Designing safer AI agents with budgets, guardrails, and MCP governance.</li>\n<li>Building real-time analytics with privacy-aware aggregation.</li>\n<li>Designing reliable email dispatch with state machines and backoff.</li>\n<li>Deploying independently scalable services on Cloud Run and managed infrastructure.</li>\n</ul>\n\n<p>The result is a portfolio platform that functions as both a personal website and a living system design showcase: loosely coupled, observable, resilient to partial failure, and organized around clear ownership boundaries.</p>\n\n<blockquote>\n<p><strong>Core principle.</strong> Keep the source of truth simple and reliable, then use events to build scalable, independent projections around it.</p>\n</blockquote>\n\n<p class=\"project-tags\"><a href=\"#pp-explore\"><strong>↑ Back to the clickable map</strong></a> <a href=\"https://www.yuqi.site/architecture\"><strong>▶ Interactive architecture explorer</strong></a> <a href=\"https://www.yuqi.site/architecture#evolution\"><strong>▶ How the platform evolved</strong></a></p>\n\n<hr />\n\n<section id=\"repository-wiki\" aria-labelledby=\"repository-wiki-heading\">\n<h2 id=\"repository-wiki-heading\">Repository Wiki</h2>\n<p>Explore the architecture and implementation with source-linked repository documentation.</p>\n<ul>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/Portfolio\" target=\"_blank\" rel=\"noopener noreferrer\">Portfolio front end</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-ai-platform\" target=\"_blank\" rel=\"noopener noreferrer\">AI orchestration and MCP gateway</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-mcp-server\" target=\"_blank\" rel=\"noopener noreferrer\">Public and admin MCP server</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-admin-service\" target=\"_blank\" rel=\"noopener noreferrer\">Content management, search and RAG indexing</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-notification-service\" target=\"_blank\" rel=\"noopener noreferrer\">Subscriptions and notification delivery</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-analytics-platform\" target=\"_blank\" rel=\"noopener noreferrer\">Visitor analytics</a></li>\n<li><a href=\"https://app.devin.ai/org/yuqiguo105/wiki/YuqiGuo105/portfolio-application-copilot\" target=\"_blank\" rel=\"noopener noreferrer\">Application Copilot</a></li>\n</ul>\n<p><small>AI-generated repository documentation; it may lag behind the code. Devin sign-in and workspace access may be required.</small></p>\n</section>\n",
+    "diagrams": [
+      {
+        "index": 0,
+        "originalSource": "%%{init: {\"themeCSS\": \"a { transition: none !important; }\"}}%%\nflowchart LR\n    S4[\"④ Visitor analyticsingest · rollups · alerts\"]\n    S2[\"② Publish contentwriter · outbox · indexers\"]\n    PG[(\"pgvectorshared RAG chunks\")]\n    S3[\"③ Notificationsfan-out · email\"]\n    S1[\"① Ask AIagent · knowledge · RAG\"]\n    S5[\"⑤ MCP toolstyped · governed\"]\n\n    S2 -->|writes chunks| PG\n    PG -->|read as evidence| S1\n    S2 -->|content.notification.*| S3\n    S4 -->|alert · HTTP + retry| S3\n    S1 -->|tool calls| S5\n    S5 -.->|typed tools for ② ③ ④| S2\n\n    click S1 href \"#pp-ai\" \"Deep dive: Ask AI\" _self\n    click S2 href \"#pp-publish\" \"Deep dive: publishing pipeline\" _self\n    click S3 href \"#pp-notify\" \"Deep dive: notifications\" _self\n    click S4 href \"#pp-analytics\" \"Deep dive: visitor analytics\" _self\n    click S5 href \"#pp-mcp\" \"Deep dive: MCP tool governance\" _self\n    click PG href \"#pp-consistency\" \"Source of truth and projections\" _self",
+        "workflow": {
+          "version": 2,
+          "title": "Platform workflow",
+          "summary": "Five systems share durable content and event-driven projections. Publishing, grounded answers, tool governance, visitor analytics and notifications remain separate responsibilities.",
+          "direction": "LR",
+          "components": [
+            {
+              "id": "S2",
+              "kind": "service",
+              "label": "Publish content",
+              "description": "Content versions, transactional outbox and indexing jobs are committed before asynchronous consumers update projections."
+            },
+            {
+              "id": "PG",
+              "kind": "database",
+              "label": "pgvector",
+              "description": "Published content becomes versioned retrieval chunks for grounded answers."
+            },
+            {
+              "id": "S1",
+              "kind": "ai",
+              "label": "AI agent",
+              "description": "The agent retrieves evidence, applies safety and budget checks, and streams responses."
+            },
+            {
+              "id": "S5",
+              "kind": "policy",
+              "label": "MCP tools",
+              "description": "Typed tool calls pass registry, role, risk and idempotency checks before reaching domain services."
+            },
+            {
+              "id": "S4",
+              "kind": "worker",
+              "label": "Visitor analytics",
+              "description": "Events become deduplicated sessions and rollups; alerts use bounded HTTP retries."
+            },
+            {
+              "id": "S3",
+              "kind": "email",
+              "label": "Notifications",
+              "description": "Notification intents fan out into a durable recipient delivery ledger."
+            }
+          ],
+          "connections": [
+            {
+              "from": "S2",
+              "to": "PG",
+              "label": "index chunks"
+            },
+            {
+              "from": "PG",
+              "to": "S1",
+              "label": "retrieve evidence"
+            },
+            {
+              "from": "S2",
+              "to": "S3",
+              "label": "notification intents"
+            },
+            {
+              "from": "S4",
+              "to": "S3",
+              "label": "alerts + retry"
+            },
+            {
+              "from": "S1",
+              "to": "S5",
+              "label": "tool calls"
+            },
+            {
+              "from": "S5",
+              "to": "S2",
+              "label": "governed operations"
+            }
+          ],
+          "paths": [
+            {
+              "id": "content",
+              "label": "Content to answer",
+              "steps": [
+                {
+                  "title": "Publish",
+                  "description": "Save the content version and durable work in one transaction.",
+                  "nodes": [
+                    "S2"
+                  ],
+                  "edges": []
+                },
+                {
+                  "title": "Index",
+                  "description": "RAG workers project published content into retrieval chunks.",
+                  "nodes": [
+                    "S2",
+                    "PG"
+                  ],
+                  "edges": [
+                    {
+                      "from": "S2",
+                      "to": "PG"
+                    }
+                  ]
+                },
+                {
+                  "title": "Retrieve",
+                  "description": "The agent reads relevant chunks as evidence.",
+                  "nodes": [
+                    "PG",
+                    "S1"
+                  ],
+                  "edges": [
+                    {
+                      "from": "PG",
+                      "to": "S1"
+                    }
+                  ]
+                },
+                {
+                  "title": "Govern tools",
+                  "description": "Tool calls pass the MCP governance boundary.",
+                  "nodes": [
+                    "S1",
+                    "S5"
+                  ],
+                  "edges": [
+                    {
+                      "from": "S1",
+                      "to": "S5"
+                    }
+                  ]
+                },
+                {
+                  "title": "Notify",
+                  "description": "Eligible publication intents enter the delivery pipeline.",
+                  "nodes": [
+                    "S2",
+                    "S3"
+                  ],
+                  "edges": [
+                    {
+                      "from": "S2",
+                      "to": "S3"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "analytics",
+              "label": "Analytics to alerts",
+              "steps": [
+                {
+                  "title": "Aggregate",
+                  "description": "Visitor events are deduplicated and aggregated into sessions and rollups.",
+                  "nodes": [
+                    "S4"
+                  ],
+                  "edges": []
+                },
+                {
+                  "title": "Deliver alerts",
+                  "description": "Alerts are sent through the notification service with bounded retries.",
+                  "nodes": [
+                    "S4",
+                    "S3"
+                  ],
+                  "edges": [
+                    {
+                      "from": "S4",
+                      "to": "S3"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "index": 2,
+        "originalSource": "sequenceDiagram\n    autonumber\n    actor Operator\n    participant Content as Content Service\n    participant DB as PostgreSQL\n    participant Kafka\n    participant Workers as Index Workers\n    participant Notify as Notifications\n\n    Operator->>Content: publish(id, version) · JWT, owner role\n    critical one PostgreSQL transaction\n        Content->>DB: INSERT version snapshot\n        Content->>DB: INSERT outbox event\n        Content->>DB: INSERT search + RAG jobs\n        Content->>DB: INSERT audit row\n    end\n    Content-->>Operator: 200 published\n\n    loop relay every 10 s · leased jobs\n        Content->>DB: claim ready rows · FOR UPDATE SKIP LOCKED\n        Content-)Kafka: publish index event · key = type:id\n        Content->>Workers: POST /drain/{jobId} · wakes the consumer\n    end\n\n    par search projection\n        Kafka-)Workers: content.search.index.v1\n        Workers->>Workers: idempotent upsert into OpenSearch\n    and RAG projection\n        Kafka-)Workers: content.rag.index.v1\n        Workers->>Workers: chunk + embed, replace pgvector chunks\n    and subscriber fan-out\n        Kafka-)Notify: content.notification.*\n    end",
+        "workflow": {
+          "version": 1,
+          "title": "Publishing pipeline",
+          "paths": [
+            {
+              "id": "publish",
+              "label": "Publish and project",
+              "steps": [
+                {
+                  "title": "Authorize",
+                  "description": "Validate the publisher and requested content version.",
+                  "messages": [
+                    0
+                  ]
+                },
+                {
+                  "title": "Commit",
+                  "description": "Persist the version, outbox, indexing jobs and audit in one transaction.",
+                  "messages": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ]
+                },
+                {
+                  "title": "Relay",
+                  "description": "Claim leased jobs, publish events and wake index workers.",
+                  "messages": [
+                    6,
+                    7,
+                    8
+                  ]
+                },
+                {
+                  "title": "Index search",
+                  "description": "Consume the event and upsert the search projection idempotently.",
+                  "messages": [
+                    9,
+                    10
+                  ]
+                },
+                {
+                  "title": "Index RAG",
+                  "description": "Chunk and embed the published content for pgvector.",
+                  "messages": [
+                    11,
+                    12
+                  ]
+                },
+                {
+                  "title": "Notify",
+                  "description": "Eligible notification events enter subscriber fan-out.",
+                  "messages": [
+                    13
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "index": 6,
+        "originalSource": "sequenceDiagram\n    autonumber\n    actor Visitor\n    participant Edge as Next.js API route\n    participant Agent as Agent Runtime\n    participant Redis\n    participant Knowledge as Knowledge Service\n    participant Vec as pgvector\n    participant LLM as LLM API\n\n    Visitor->>Edge: POST /api/agent/chat · opens an SSE stream\n    Edge->>Agent: stream(query, identity)\n    Agent->>Redis: reserve daily budget · atomic Lua script\n    break daily budget exhausted\n        Agent-->>Visitor: budget notice, run ends\n    end\n    Agent->>Redis: load recent turns · 30-min sliding TTL\n    Agent->>LLM: input safety check\n    break unsafe input\n        Agent-->>Visitor: safe refusal\n    end\n    Agent->>LLM: plan route (intent) · structured output\n    Agent->>Knowledge: search(query, top 6)\n    alt embedding and store respond\n        Knowledge->>Vec: match_current_knowledge_v2 · cosine, min 0.35\n        Knowledge-->>Agent: evidence + canonical URLs\n    else any step fails\n        Knowledge-->>Agent: error, no stale fallback\n        Agent->>Agent: answer without evidence, failure logged\n    end\n    Agent->>LLM: grounded generation\n    Agent->>LLM: output safety check\n    loop each chunk\n        Agent-->>Visitor: SSE answer event\n    end\n    Agent->>Agent: INSERT run events into the run outbox",
+        "workflow": {
+          "version": 1,
+          "title": "Grounded AI answer",
+          "paths": [
+            {
+              "id": "answer",
+              "label": "Answer with evidence",
+              "steps": [
+                {
+                  "title": "Admit",
+                  "description": "Open the stream and reserve the budget before model work.",
+                  "messages": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "title": "Guard",
+                  "description": "Load conversation context, check input safety and plan the route.",
+                  "messages": [
+                    4,
+                    5,
+                    7
+                  ]
+                },
+                {
+                  "title": "Retrieve",
+                  "description": "Query knowledge and return evidence with canonical URLs.",
+                  "messages": [
+                    8,
+                    9,
+                    10
+                  ]
+                },
+                {
+                  "title": "Generate",
+                  "description": "Generate an answer grounded in evidence and validate the output.",
+                  "messages": [
+                    13,
+                    14
+                  ]
+                },
+                {
+                  "title": "Stream and audit",
+                  "description": "Stream answer events and persist the run outbox.",
+                  "messages": [
+                    15,
+                    16
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "failure",
+              "label": "Guardrails and failure",
+              "steps": [
+                {
+                  "title": "Budget limit",
+                  "description": "End the run when the daily budget is exhausted.",
+                  "messages": [
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "title": "Unsafe input",
+                  "description": "Return a safe refusal for unsafe input.",
+                  "messages": [
+                    5,
+                    6
+                  ]
+                },
+                {
+                  "title": "Retrieval failure",
+                  "description": "Record retrieval failure without using a stale evidence fallback.",
+                  "messages": [
+                    11,
+                    12
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "index": 8,
+        "originalSource": "sequenceDiagram\n    autonumber\n    actor Client as MCP client\n    participant Edge as Next.js edge\n    participant Server as MCP Server\n    participant Gateway as Tool Gateway\n    participant Service as Domain service\n\n    Client->>Edge: POST /mcp · JSON-RPC tools/call\n    Edge->>Server: rewrite to Cloud Run · origin stays hidden\n    Server->>Server: validate envelope + bounds\n    break rate limit exceeded\n        Server-->>Client: JSON-RPC error (429)\n    end\n    Server->>Gateway: invoke(tool, args)\n    Gateway->>Gateway: registry + RBAC + risk level\n    opt mutating tool, /mcp/admin only\n        Gateway-->>Client: confirmation required\n    end\n    Gateway->>Gateway: Idempotency-Key check\n    Gateway->>Service: typed, bounded call\n    Service-->>Gateway: rows\n    Gateway->>Gateway: sanitize result · secrets and internal fields removed\n    Gateway-->>Server: typed result\n    Server-->>Client: tool result",
+        "workflow": {
+          "version": 1,
+          "title": "Governed MCP call",
+          "paths": [
+            {
+              "id": "tool",
+              "label": "Tool execution",
+              "steps": [
+                {
+                  "title": "Validate",
+                  "description": "Validate the JSON-RPC request and request bounds.",
+                  "messages": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "title": "Authorize",
+                  "description": "Resolve the tool and apply role, risk and confirmation checks.",
+                  "messages": [
+                    4,
+                    5,
+                    6
+                  ]
+                },
+                {
+                  "title": "Deduplicate",
+                  "description": "Check the idempotency key before the domain call.",
+                  "messages": [
+                    7
+                  ]
+                },
+                {
+                  "title": "Execute",
+                  "description": "Call the domain service with typed, bounded arguments.",
+                  "messages": [
+                    8,
+                    9
+                  ]
+                },
+                {
+                  "title": "Sanitize",
+                  "description": "Remove internal and secret fields before returning the result.",
+                  "messages": [
+                    10,
+                    11,
+                    12
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "index": 10,
+        "originalSource": "sequenceDiagram\n    autonumber\n    actor Browser\n    participant Edge as Next.js /api/track\n    participant Kafka\n    participant Agg as Visitor Analytics\n    participant Redis\n    participant DB as PostgreSQL rollups\n\n    Browser->>Edge: POST /api/track · keepalive beacon\n    break rate limited or consent denied\n        Edge-->>Browser: 429 / 204, dropped\n    end\n    Edge->>Edge: geo-snap to city · eventId = UUIDv7\n    alt Kafka accepts\n        Edge-)Kafka: produce raw event · key = eventId\n    else produce fails\n        Edge->>Edge: fallback, direct PostgreSQL insert with the same eventId\n    end\n    Edge-->>Browser: 200 accepted\n\n    Kafka-)Agg: poll batch of up to 100 · manual ack\n    loop each record\n        Agg->>Redis: SETNX eventId · duplicates dropped\n    end\n    critical one PostgreSQL transaction\n        Agg->>DB: claim events in the durable inbox\n        Agg->>DB: upsert sessions + 5-min / daily rollups\n    end\n    Agg->>Kafka: ack after commit · on failure, seek + retry\n\n    Browser->>Edge: GET /api/analytics/visits/summary · CDN caches 60 s\n    Edge->>Agg: GET /visits/summary · If-None-Match\n    alt ETag matches\n        Agg-->>Edge: 304 Not Modified\n    else data changed\n        Agg-->>Edge: 200 + weak ETag\n    end\n    Edge-->>Browser: proxied response",
+        "workflow": {
+          "version": 1,
+          "title": "Visitor event pipeline",
+          "paths": [
+            {
+              "id": "ingest",
+              "label": "Ingest and aggregate",
+              "steps": [
+                {
+                  "title": "Collect",
+                  "description": "Accept the browser event, apply privacy controls and assign an event ID.",
+                  "messages": [
+                    0,
+                    2
+                  ]
+                },
+                {
+                  "title": "Queue",
+                  "description": "Produce the raw event and acknowledge acceptance.",
+                  "messages": [
+                    3,
+                    5
+                  ]
+                },
+                {
+                  "title": "Deduplicate",
+                  "description": "Consume the batch and consult Redis for duplicate event IDs.",
+                  "messages": [
+                    6,
+                    7
+                  ]
+                },
+                {
+                  "title": "Commit then acknowledge",
+                  "description": "Claim the durable inbox, update rollups, then acknowledge Kafka.",
+                  "messages": [
+                    8,
+                    9,
+                    10
+                  ]
+                },
+                {
+                  "title": "Read projections",
+                  "description": "Serve conditional summary reads from the existing rollups.",
+                  "messages": [
+                    11,
+                    12,
+                    13,
+                    14,
+                    15
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "fallback",
+              "label": "Rejected or unavailable",
+              "steps": [
+                {
+                  "title": "Reject",
+                  "description": "Drop events that fail rate limits or consent checks.",
+                  "messages": [
+                    0,
+                    1
+                  ]
+                },
+                {
+                  "title": "Producer fallback",
+                  "description": "Use the same event ID for the documented direct insert fallback.",
+                  "messages": [
+                    4,
+                    5
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "index": 12,
+        "originalSource": "sequenceDiagram\n    autonumber\n    participant Kafka\n    participant Notify as Notifications\n    participant Ledger as Delivery ledger (PostgreSQL)\n    participant SMTP as Email (SMTP)\n\n    Kafka-)Notify: notification intent · emitted by the outbox relay\n    alt unparseable or invalid\n        Notify-)Kafka: send to DLQ, commit offset\n    else idempotency key already DONE\n        Notify->>Notify: skip duplicate · redelivery is a no-op\n    else new event\n        critical one PostgreSQL transaction\n            Notify->>Ledger: INSERT audit row · idempotency_key UNIQUE\n            Notify->>Ledger: fan out recipient rows · active subscribers + preferences\n        end\n        Notify->>Kafka: commit offset · on DB error, no commit and Kafka redelivers\n    end\n\n    loop dispatcher tick\n        Notify->>Ledger: claim up to 20 EMAIL rows · FOR UPDATE SKIP LOCKED, lease 10 min\n        loop each claimed recipient\n            Notify->>SMTP: send · Idempotency-Key\n            alt accepted\n                Notify->>Ledger: status = SENT\n            else provider error\n                Notify->>Ledger: retry_count + 1 · rescheduled, max 5 attempts\n            end\n        end\n    end",
+        "workflow": {
+          "version": 1,
+          "title": "Notification delivery",
+          "paths": [
+            {
+              "id": "deliver",
+              "label": "Fan-out and delivery",
+              "steps": [
+                {
+                  "title": "Consume",
+                  "description": "Receive the notification intent from the outbox relay.",
+                  "messages": [
+                    0
+                  ]
+                },
+                {
+                  "title": "Commit fan-out",
+                  "description": "Write the audit and recipient ledger before committing the Kafka offset.",
+                  "messages": [
+                    3,
+                    4,
+                    5
+                  ]
+                },
+                {
+                  "title": "Lease",
+                  "description": "Claim a bounded batch of recipient rows with a delivery lease.",
+                  "messages": [
+                    6
+                  ]
+                },
+                {
+                  "title": "Send",
+                  "description": "Send the email and mark the delivery SENT after acceptance.",
+                  "messages": [
+                    7,
+                    8
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "retry",
+              "label": "Deduplication and retry",
+              "steps": [
+                {
+                  "title": "Invalid event",
+                  "description": "Route an invalid event to the dead-letter path.",
+                  "messages": [
+                    1
+                  ]
+                },
+                {
+                  "title": "Duplicate",
+                  "description": "Skip a previously completed idempotency key.",
+                  "messages": [
+                    2
+                  ]
+                },
+                {
+                  "title": "Provider failure",
+                  "description": "Reschedule failed delivery within the configured attempt limit.",
+                  "messages": [
+                    7,
+                    9
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "textReplacements": [
+      {
+        "from": "<strong>Click any box</strong> to jump to its deep dive;",
+        "to": "<strong>Explore the steps below</strong> to follow the workflow;"
+      }
+    ]
+  }
+]

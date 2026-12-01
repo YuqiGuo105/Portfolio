@@ -37,11 +37,11 @@ New diagrams use structured components and connections. The server serializer ge
 }
 ```
 
-- Default view is Overview. Selecting an authored path enables previous/next, play/pause and replay from the beginning. Steps highlight nodes and edges and frame the active part of the diagram. The complete topology remains in the SVG, with Overview restoring the full view.
+- Default view is Overview. Authored step buttons and playback controls are visible immediately, without first choosing a path. Clicking a step or Play starts the selected path (the authored default or first path from Overview). Steps highlight nodes and edges and frame the active part of the diagram. The complete topology remains in the SVG, with Overview restoring the full view.
 - `stream` and `queue` default to **horizontal cylinders**, while `database` and `cache` use vertical cylinders. Authors may explicitly choose `rounded`, `cylinder`, `horizontal-cylinder` or `diamond` via `shape`.
 - `direction` is `TB` (default) or `LR`. Labels, descriptions, icons, connections and steps are article data. `paths` is optional, but all supplied step references must exist in the topology.
 - Clicking or keyboard-activating a component shows its responsibility and adjacent components. Zoom, drag-to-pan and supported browser full screen are shared renderer controls.
-- The step menu supports direct jumps without playing the preceding steps. Zoom preserves the current panned center; Fit diagram returns to the complete Overview. Step changes reframe the active chain.
+- Numbered step buttons support direct jumps without playing the preceding steps. Zoom preserves the current panned center; Fit diagram returns to the complete Overview. Step changes reframe the active chain.
 - Mobile toolbar controls have 44px touch targets. Dragging the focused diagram pauses playback and does not accidentally open a component. Reduced-motion preferences disable automatic playback, while manual navigation remains available.
 - Reviewed release fixtures are in `docs/content-drafts/article-overviews.json` and `article-workflows.json`. The release script combines the topology and paths; neither file is imported by public pages or used as a runtime content override.
 
@@ -69,7 +69,7 @@ Version 1 supports flowchart/graph node IDs and edges. Sequence diagrams use `me
 
 ## Release and local review
 
-Run `npm run dev -- --port 3159` with the normal local environment and open the relevant `/work-single/{id}` or `/blog-single/{id}` page. Public pages read the configured backend, never the fixture files. The separate local draft preview is not included in this release.
+Run `npm run dev -- --hostname 127.0.0.1 --port 3177` and open `/admin/workflow-review` for the Platform fixture. `?legacy=1` reproduces the original linked-node diagram; the diagram links exercise the five main sequence flows. This review route requires development mode and a loopback host and client, and returns 404 in production. Public `/work-single/{id}` and `/blog-single/{id}` pages read the configured backend, never the fixture files.
 
 `docs/content-drafts/article-workflows.json` includes two reviewed snapshots, for Content Intelligence and Subscription & Notification. Deploy the renderer before publishing those figures. No schema migration is required.
 
@@ -88,6 +88,12 @@ The script reads the existing admin credential into memory, validates all source
 The existing admin API does not expose an atomic conditional-write precondition: the script's re-read detects changes before that check, but is not a compare-and-swap guarantee. Do not edit the same articles concurrently during this one-time release. Writes are not blindly retried after an uncertain response; inspect the stored state first. Future articles can use the same validated figure contract without changes to the frontend or this release fixture.
 
 The rich-text editor uses source editing for articles containing `data-workflow` so Quill cannot discard unknown figure metadata. Existing unstructured articles retain the normal editor.
+
+### Platform article repair (2026-12-01)
+
+`platform-workflows.json` is a reviewed release snapshot with six figures: the overview plus publishing, AI, MCP, analytics and notification sequences. The patch validates exact original content and each diagram source; other diagrams and article metadata remain unchanged. Use `node scripts/publish-article-workflows.mjs --platform` for preflight, then add `--write` with the same confirmation/report environment variables above after deploying the renderer. No subscriber notification is emitted.
+
+The linked-node regression came from removing Mermaid's SVG anchors before retaining their transforms. The sanitizer now converts sanitized anchors to groups, retaining geometry and permitting only local fragment navigation through the component's event handler. External links and callbacks remain disabled. Sequence configurations now round-trip through stored JSON with an empty components array. The renderer mounts before the fallback source so a long sequence source cannot push its own lazy-load trigger below the mobile viewport.
 
 ## Safety and performance
 
@@ -110,3 +116,5 @@ Latest local verification:
 - The built-in browser verified both draft articles, full Overview bounds, playback through the final step, zoom/pan, component details, full screen and light/dark themes.
 - Mobile checks at 320px and 390px found no page overflow or cropped Overview nodes; touch controls measured 44px.
 - Local browser checks do not substitute for post-deployment acceptance.
+
+Repair verification: 35 focused tests passed (`article-workflow*.test.mjs`, `diagram-sanitize.test.mjs`, `platform-workflows.test.mjs`), and the expanded media/public-content/architecture suite passed all 147 tests; the standard suite passed 694 tests with one existing skip. Built-in browser checks covered six correctly positioned legacy nodes, initial Overview, direct steps, playback/pause/replay, zoom, both themes, and 320px/390px widths without horizontal overflow. All 33 sequence steps across eight paths bound to real rendered messages, including failure branches. The production build passed, and the compiled review route returned 404 in production mode. No model calls or production visitor submissions were made.

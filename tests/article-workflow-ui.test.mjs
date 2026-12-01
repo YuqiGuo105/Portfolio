@@ -24,6 +24,7 @@ globalThis.IntersectionObserver = class {
 };
 const React = require('react'), { createRoot } = require('react-dom/client'), { act, Simulate } = require('react-dom/test-utils');
 const { transform } = require('next/dist/build/swc');
+const sanitization = await import('../src/lib/sanitizeDiagram.mjs');
 const css = new Proxy({}, { get: (_, key) => key });
 async function component(file, imports = {}) {
   const filename = new URL('../' + file, import.meta.url).pathname;
@@ -33,14 +34,15 @@ async function component(file, imports = {}) {
   return exports.default;
 }
 const svg = '<svg viewBox="0 0 200 100"><g id="flowchart-A-0" class="node"><rect width="20" height="20"/></g><g id="flowchart-B-1" class="node"><rect width="20" height="20"/></g><path class="flowchart-link LS-A LE-B"/></svg>';
-let renders = 0, fail = false;
+let renders = 0, fail = false, renderedSvg = svg;
 const DiagramIcon = await component('src/components/DiagramIcon.js');
 const Diagram = await component('src/components/WorkflowDiagram.js', {
   '../lib/articleWorkflow.mjs': workflow,
   '../lib/workflowViewport.mjs': viewport,
   '../lib/workflowNodeShape.mjs': nodeShape,
+  '../lib/sanitizeDiagram.mjs': sanitization,
   './DiagramIcon': { __esModule: true, default: DiagramIcon },
-  '../lib/mermaidRenderer.mjs': { renderArticleDiagram: async () => { renders++; if (fail) throw Error('offline'); return svg; } },
+  '../lib/mermaidRenderer.mjs': { renderArticleDiagram: async () => { renders++; if (fail) throw Error('offline'); return renderedSvg; } },
 });
 const ArticleDiagrams = await component('src/components/ArticleDiagrams.js', {
   '../lib/articleWorkflow.mjs': workflow,
@@ -59,7 +61,7 @@ const raw = { version: 1, title: 'Workflow', components: [{ id: 'A', kind: 'clie
 ] }, { id: 'alternate', label: 'Alternate', steps: [{ title: 'Other path', description: 'Another authored path.', nodes: ['B'] }] }] };
 const config = workflow.parseArticleWorkflow(JSON.stringify(raw), 'flowchart LR\n A-->B');
 let container, root;
-beforeEach(() => { document.body.innerHTML = '<div id="root"></div>'; document.body.className = ''; container = document.getElementById('root'); root = createRoot(container); renders = 0; fail = false; observers.length = 0; });
+beforeEach(() => { document.body.innerHTML = '<div id="root"></div>'; document.body.className = ''; container = document.getElementById('root'); root = createRoot(container); renders = 0; fail = false; renderedSvg = svg; observers.length = 0; });
 afterEach(async () => { await act(async () => root.unmount()); });
 after(() => dom.window.close());
 const mount = props => act(async () => root.render(React.createElement(Diagram, { source: 'flowchart LR\n A-->B', workflow: config, ...props })));
@@ -77,6 +79,7 @@ test('article HTML and Markdown code blocks share the renderer without duplicate
   assert.equal(article.querySelectorAll('[data-article-diagram]').length, 2);
   assert.equal(article.querySelector('pre').hidden, true);
   assert.equal(article.querySelector('figure > .mermaid').hidden, true);
+  assert.ok(article.querySelector('figure > .mermaid').previousElementSibling.querySelector('[data-article-diagram]'));
   assert.equal(renders, 2);
   await act(async () => root.render(null));
   assert.equal(article.querySelectorAll('[data-article-diagram]').length, 0);
@@ -88,7 +91,7 @@ test('next, previous, reset, branch and zoom update existing SVG without rerende
   await mount(); const element = container.querySelector('.diagram > svg');
   const overviewView = element.getAttribute('viewBox');
   assert.ok(container.querySelector('[data-workflow-ready]'));
-  assert.equal(button('Next step'), null);
+  assert.ok(button('Next step'));
   await choose('main');
   assert.equal(button('Previous step').disabled, true);
   await click('Next step'); assert.match(container.textContent, /2 \/ 2/); assert.equal(button('Next step').disabled, true);
@@ -125,18 +128,45 @@ test('initial overview fits the viewport and zoom changes by 25% without growing
   assert.equal(element.getAttribute('viewBox'), overview);
   assert.equal(renders, 1);
 });
+test('step buttons and playback are available directly from the initial overview', async () => {
+  await mount();
+  assert.equal(container.querySelector('.diagram').dataset.view, 'overview');
+  await click('Step 2: Second');
+  assert.equal(container.querySelector('select').value, 'main');
+  assert.match(container.querySelector('.stepDetail').textContent, /Second/);
+  await click('Fit diagram'); await click('Next step');
+  assert.match(container.querySelector('.stepDetail').textContent, /First/);
+  await click('Fit diagram'); await click('Play workflow');
+  assert.ok(button('Pause workflow'));
+  assert.equal(container.querySelector('.diagram').dataset.view, 'step');
+});
+test('an authored default path controls direct steps without leaving Overview initially', async () => {
+  await mount({ workflow: { ...config, defaultPath: 'alternate' } });
+  assert.equal(container.querySelector('.diagram').dataset.view, 'overview');
+  await click('Step 1: Other path');
+  assert.equal(container.querySelector('select').value, 'alternate');
+});
+test('legacy local links keep positions and work by pointer or keyboard without external navigation', async () => {
+  renderedSvg = '<svg viewBox="0 0 200 100"><a transform="translate(100,50)" href="#local-section"><g class="node"><text>Section</text></g></a></svg>';
+  const target = document.createElement('h2'); target.id = 'local-section'; document.body.appendChild(target);
+  let scrolls = 0; target.scrollIntoView = () => { scrolls++; };
+  await mount({ workflow: null });
+  const link = container.querySelector('[data-diagram-link]');
+  assert.equal(link.getAttribute('transform'), 'translate(100,50)');
+  await act(async () => link.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+  await act(async () => link.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  assert.equal(scrolls, 2);
+  assert.equal(container.querySelector('a'), null);
+});
 test('direct step selection is article-authored, pauses playback and returns to overview', async () => {
   await mount(); await choose('main'); await click('Play workflow');
   assert.equal(container.querySelector('.diagram').dataset.playing, 'true');
-  await act(async () => {
-    const select = container.querySelector('select[aria-label="Workflow step"]');
-    select.value = '1'; Simulate.change(select);
-  });
+  await click('Step 2: Second');
   assert.match(container.querySelector('.stepDetail').textContent, /Second/);
   assert.equal(container.querySelector('.diagram').dataset.playing, undefined);
   assert.ok(button('Play workflow'));
   await click('Fit diagram');
-  assert.equal(container.querySelector('select[aria-label="Workflow step"]'), null);
+  assert.ok(button('Step 2: Second'));
   assert.equal(container.querySelector('.diagram').dataset.view, 'overview');
   assert.equal(renders, 1);
 });
@@ -195,7 +225,7 @@ test('overview keeps the whole topology visible and clears step highlights', asy
   await choose('main'); await click('Next step'); await choose('');
   assert.equal(container.querySelector('.diagram').dataset.view, 'overview');
   assert.equal(container.querySelector('[data-step-active]'), null);
-  assert.equal(button('Next step'), null);
+  assert.ok(button('Next step'));
   await act(async () => container.querySelector('[data-node-id="B"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   assert.match(container.textContent, /Commit the transaction/);
   assert.equal(container.querySelector('[data-node-id="B"]').getAttribute('aria-pressed'), 'true');

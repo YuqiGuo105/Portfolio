@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, RefreshCw, ZoomIn, ZoomOut, Scan, Network, Maximize, Minimize, X, Play, Pause, RotateCcw } from 'lucide-react';
-import DOMPurify from 'dompurify';
+import { sanitizeDiagram } from '../lib/sanitizeDiagram.mjs';
 import DiagramIcon from './DiagramIcon';
 import { overviewComponents, overviewSource, workflowNode, workflowTargets } from '../lib/articleWorkflow.mjs';
 import { decorateWorkflowShape } from '../lib/workflowNodeShape.mjs';
@@ -23,6 +23,7 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
   const [visible, setVisible] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const path = workflow?.paths?.find(item => item.id === pathId);
+  const controlsPath = path || workflow?.paths?.find(item => item.id === workflow.defaultPath) || workflow?.paths?.[0];
   const step = path?.steps[stepIndex];
   const component = decorations.find(item => item.id === selected);
   const connections = workflow?.connections || [];
@@ -58,7 +59,7 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
     setReady(false); setError(''); setDecorations([]); setPlaying(false); targets.current = null;
     renderArticleDiagram(workflow?.version === 2 ? overviewSource(workflow) : source, dark, Boolean(workflow?.components?.length)).then(svg => {
       if (cancelled || !stage.current) return;
-      stage.current.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['foreignObject', 'a'] });
+      stage.current.replaceChildren(sanitizeDiagram(svg));
       const element = stage.current.querySelector('svg');
       if (!element) throw Error('Empty diagram');
       element.setAttribute('role', workflow?.components?.length ? 'group' : 'img');
@@ -86,7 +87,7 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
       }));
       setRevision(value => value + 1); setReady(true); callback.current?.();
     }).catch(() => {
-      if (!cancelled) { callback.current?.(false); setError('The diagram could not load. The original source is preserved above.'); }
+      if (!cancelled) { callback.current?.(false); setError('The diagram could not load. The original source is preserved below.'); }
     });
     return () => { cancelled = true; };
   }, [source, workflow, dark, near, retry]);
@@ -136,6 +137,10 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
     if (suppressClick.current) { suppressClick.current = false; return; }
     const node = event.target.closest?.('[data-node-id]');
     if (node) { setSelected(node.dataset.nodeId); setPlaying(false); }
+    else {
+      const link = event.target.closest?.('[data-diagram-link]');
+      if (link) document.getElementById(link.dataset.diagramLink)?.scrollIntoView({ block: 'start' });
+    }
   };
   const beginDrag = event => {
     drag.current = null; suppressClick.current = false;
@@ -173,9 +178,10 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
   </button>;
   const move = next => { setStepIndex(next); setSelected(null); setPlaying(false); setZoom(1); zoomRef.current = 1; drag.current = null; };
   const showOverview = () => { setPathId(''); move(0); setRevision(value => value + 1); };
+  const selectStep = next => { setPathId(controlsPath.id); move(next); };
   const togglePlayback = () => {
     if (playing) { setPlaying(false); return; }
-    move(stepIndex === path.steps.length - 1 ? 0 : stepIndex);
+    selectStep(!path || stepIndex === controlsPath.steps.length - 1 ? 0 : stepIndex);
     setRevision(value => value + 1); setPlaying(true);
   };
 
@@ -191,21 +197,24 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
         {canFullscreen && <button type="button" title={fullscreen ? 'Exit full screen' : 'Full screen'} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={toggleFullscreen}>{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>}
       </div>
     </header>
-    {ready && targets.current && <div className={styles.playback}>
+    {ready && targets.current && <><div className={styles.playback}>
       <select aria-label="Workflow view" value={pathId} onChange={event => { setPathId(event.target.value); move(0); }}>
         <option value="">Overview</option>
         {workflow.paths.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
-      {path && <><select aria-label="Workflow step" value={stepIndex} onChange={event => move(Number(event.target.value))}>
-        {path.steps.map((item, index) => <option key={index} value={index}>{index + 1}. {item.title}</option>)}
-      </select><span className={styles.stepCount}>{stepIndex + 1} / {path.steps.length}</span>
+      <span className={styles.stepCount}>{path ? `${stepIndex + 1} / ${path.steps.length}` : `${controlsPath.steps.length} steps`}</span>
         <div className={styles.tools}>
-          <button type="button" title="Previous step" aria-label="Previous step" disabled={stepIndex === 0} onClick={() => move(stepIndex - 1)}><ArrowLeft size={17} /></button>
+          <button type="button" title="Previous step" aria-label="Previous step" disabled={!path || stepIndex === 0} onClick={() => move(stepIndex - 1)}><ArrowLeft size={17} /></button>
           <button type="button" disabled={reducedMotion} title={reducedMotion ? 'Automatic playback is disabled by reduced motion' : playing ? 'Pause workflow' : 'Play workflow'} aria-label={playing ? 'Pause workflow' : 'Play workflow'} onClick={togglePlayback}>{playing ? <Pause size={17} /> : <Play size={17} />}</button>
-          <button type="button" title="Next step" aria-label="Next step" disabled={stepIndex === path.steps.length - 1} onClick={() => move(stepIndex + 1)}><ArrowRight size={17} /></button>
-          <button type="button" disabled={reducedMotion} title={reducedMotion ? 'Automatic playback is disabled by reduced motion' : 'Replay from start'} aria-label="Replay from start" onClick={() => { move(0); setRevision(value => value + 1); setPlaying(true); }}><RotateCcw size={17} /></button>
-        </div></>}
-    </div>}
+          <button type="button" title="Next step" aria-label="Next step" disabled={Boolean(path && stepIndex === path.steps.length - 1)} onClick={() => selectStep(path ? stepIndex + 1 : 0)}><ArrowRight size={17} /></button>
+          <button type="button" disabled={reducedMotion} title={reducedMotion ? 'Automatic playback is disabled by reduced motion' : 'Replay from start'} aria-label="Replay from start" onClick={() => { selectStep(0); setRevision(value => value + 1); setPlaying(true); }}><RotateCcw size={17} /></button>
+        </div>
+    </div><nav className={styles.steps} aria-label="Workflow steps">
+      <button type="button" aria-pressed={!path} onClick={showOverview}>Overview</button>
+      {controlsPath.steps.map((item, index) => <button key={`${controlsPath.id}-${index}`} type="button"
+        aria-label={`Step ${index + 1}: ${item.title}`} aria-pressed={Boolean(path && stepIndex === index)}
+        onClick={() => selectStep(index)}><span>{index + 1}</span>{item.title}</button>)}
+    </nav></>}
     {step && <div className={styles.stepDetail} aria-live={playing ? 'off' : 'polite'}><strong>{step.title}</strong><p>{step.description}</p></div>}
     <div className={styles.canvas}>
       <div className={styles.canvasMeta} aria-hidden="true"><span>{path ? `Step ${stepIndex + 1}` : 'Overview'}</span><span>{workflow?.components?.length ? `${workflow.components.length} components` : 'Architecture'}</span></div>
@@ -215,7 +224,7 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
         onClick={selectNode} onPointerDown={beginDrag} onPointerMove={pan} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
         onKeyDown={event => {
           if (event.key === 'Escape') setSelected(null);
-          if (['Enter', ' '].includes(event.key) && event.target.closest?.('[data-node-id]')) { event.preventDefault(); drag.current = null; suppressClick.current = false; selectNode(event); }
+          if (['Enter', ' '].includes(event.key) && event.target.closest?.('[data-node-id], [data-diagram-link]')) { event.preventDefault(); drag.current = null; suppressClick.current = false; selectNode(event); }
         }} aria-label="Workflow diagram" />
       {decorations.map(item => createPortal(<g className={styles.nodeIcon} transform="translate(-12,-24)">
         <DiagramIcon kind={item.kind} width={24} height={24} />
@@ -225,7 +234,7 @@ export default function WorkflowDiagram({ source, workflow, invalid = false, onR
     {(error || invalid) && <div className={styles.status} role="status"><span>{error || 'Showing the static diagram. Overview configuration needs updating.'}</span>
       {!ready && error && <button type="button" title="Retry diagram" aria-label="Retry diagram" onClick={() => setRetry(value => value + 1)}><RefreshCw size={18} /></button>}
     </div>}
-    {workflow && <div className={styles.detail} aria-live="polite" aria-atomic="true">
+    {(decorations.length > 0 || workflow?.summary) && <div className={styles.detail} aria-live="polite" aria-atomic="true">
       <div className={styles.detailTitle}>{component ? <DiagramIcon kind={component.kind} size={20} /> : <Network size={20} />}
         <h4>{component?.label || 'System overview'}</h4>
         {component && <button type="button" title="Clear selection" aria-label="Clear selection" onClick={() => setSelected(null)}><X size={17} /></button>}
