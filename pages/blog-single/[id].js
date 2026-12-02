@@ -15,7 +15,7 @@ import { renderMedia } from '../../src/lib/media/render';
 import MediaEnhancer from '../../src/components/media/MediaEnhancer';
 import DemoVideo from '../../src/components/media/DemoVideo';
 import { demoForContent } from '../../src/lib/media/demoCatalog.mjs';
-import { loadMediaCatalog } from '../../src/lib/media/publishedCatalog.mjs';
+import { loadMediaCatalog, MEDIA_RETRY_SECONDS, REQUEST_READ_TIMEOUTS_MS } from '../../src/lib/media/publishedCatalog.mjs';
 
 /**
  * Server-rendered blog detail. Fetching + sanitizing on the server means
@@ -45,16 +45,18 @@ export async function getServerSideProps({ params, res }) {
   // Short cache on the CDN + stale-while-revalidate so a burst of hits
   // does not spam Supabase, but publishing a fresh post shows up within
   // ~1 minute anyway.
+  const media = await loadMediaCatalog(supabaseServer, undefined, { timeouts: REQUEST_READ_TIMEOUTS_MS });
   if (res) {
     res.setHeader(
       'Cache-Control',
-      'public, s-maxage=60, stale-while-revalidate=600'
+      // A copy rendered without its video is kept only briefly, so the next render can bring it back.
+      media.degraded ? `public, s-maxage=${MEDIA_RETRY_SECONDS}` : 'public, s-maxage=60, stale-while-revalidate=600'
     );
   }
 
   return {
     props: {
-      demo: demoForContent((await loadMediaCatalog(supabaseServer)).demos, `blog:${id}`),
+      demo: demoForContent(media.demos, `blog:${id}`),
       blog: {
         id: data.id,
         title: data.title || '',

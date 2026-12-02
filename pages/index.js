@@ -21,9 +21,10 @@ import { GitPullRequest } from "lucide-react";
 import SocialLinks from "../src/components/SocialLinks";
 import ProjectIsotop from "../src/components/ProjectIsotop";
 import { demoForContent } from "../src/lib/media/demoCatalog.mjs";
-import { loadMediaCatalog } from "../src/lib/media/publishedCatalog.mjs";
+import { keepPublishedPage, loadMediaCatalog, mediaRevalidate } from "../src/lib/media/publishedCatalog.mjs";
 import ProjectHoverVideo from "../src/components/media/ProjectHoverVideo";
 import HeroIntro, { HeroIntroButton } from "../src/components/media/HeroIntro";
+import useIntroPresentation from "../src/components/media/useIntroPresentation";
 import hoverVideoStyles from "../src/components/media/ProjectHoverVideo.module.css";
 import {
   BLOG_CARD_COLUMNS,
@@ -50,6 +51,8 @@ export async function getStaticProps() {
     orEmpty(() => loadExperiences(client), [], "experience"),
     loadMediaCatalog(client),
   ]);
+  // A rebuild that could not read the videos is dropped, so the page already published keeps them.
+  keepPublishedPage(media);
   // Where a referral can be asked for follows the work history too (see src/lib/referral/availability.mjs).
   const { referralRuntime } = await import("../src/lib/referral/runtime.mjs");
   const { publicAvailability } = await import("../src/lib/referral/availability.mjs");
@@ -65,8 +68,9 @@ export async function getStaticProps() {
       referral,
       demos: media.demos,
       intro: media.intro,
+      introStatus: media.introStatus,
     },
-    revalidate: LIST_REVALIDATE_SECONDS,
+    revalidate: mediaRevalidate(media, LIST_REVALIDATE_SECONDS),
   };
 }
 
@@ -87,7 +91,8 @@ const BlogSliderArrow = ({ className = "", onClick, direction }) => {
   );
 };
 
-const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: builtRole = null, referral = null, demos = [], intro = null }) => {
+const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: builtRole = null, referral = null, demos = [], intro: initialIntro = null, introStatus = 'unavailable' }) => {
+  const { intro, status, refresh } = useIntroPresentation(initialIntro, introStatus);
   const [introOpen, setIntroOpen] = useState(false);
   const introButton = useRef(null);
   const portraitSlot = useRef(null);
@@ -885,7 +890,7 @@ const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: bui
                     alt="Yuqi Guo illustrated portrait on a beach at sunset"
                     border={stories.length ? "5px solid white" : "0"}
                   />
-                  {intro && introOpen && <HeroIntro intro={intro} onClose={closeIntro} />}
+                  {introOpen && <HeroIntro intro={intro} onClose={closeIntro} status={status} onRetry={refresh} />}
                 </div>
 
                 {/* 隐藏原有circle元素但保留在DOM中 */}
@@ -907,7 +912,7 @@ const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: bui
                     <strong>Microservices</strong> and <strong>Distributed Systems</strong>.
                   </p>
 
-                  {intro && <HeroIntroButton intro={intro} onPlay={openIntro} buttonRef={introButton} />}
+                  {status !== 'absent' && <HeroIntroButton intro={intro} onPlay={openIntro} buttonRef={introButton} />}
                   <SocialLinks className="social-links" placement="home-intro" />
                 </div>
               </div>

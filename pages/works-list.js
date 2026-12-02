@@ -1,7 +1,7 @@
 import Layout from "../src/layout/Layout";
 import SeoHead from "../src/components/SeoHead";
 import ProjectIsotop from "../src/components/ProjectIsotop";
-import { loadMediaCatalog } from "../src/lib/media/publishedCatalog.mjs";
+import { keepPublishedPage, loadMediaCatalog, mediaRevalidate } from "../src/lib/media/publishedCatalog.mjs";
 import {
   LIST_REVALIDATE_SECONDS,
   loadProjectCards,
@@ -16,7 +16,8 @@ export async function getStaticProps() {
     { projects: [], systems: {} },
     "projects"
   );
-  return { props: { projects, systems, demos: (await loadMediaCatalog(publicServerClient())).demos }, revalidate: LIST_REVALIDATE_SECONDS };
+  const media = keepPublishedPage(await loadMediaCatalog(publicServerClient()));
+  return { props: { projects, systems, demos: media.demos }, revalidate: mediaRevalidate(media, LIST_REVALIDATE_SECONDS) };
 }
 
 const WorksList = ({ projects = [], systems = {}, demos = [] }) => {

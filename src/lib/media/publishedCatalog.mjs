@@ -44,18 +44,89 @@ export function publishedDemo(row, baseUrl) {
   };
 }
 
-// Called during SSR/ISR only. A failed catalog must never block the article or homepage.
-export async function loadMediaCatalog(client, env = process.env) {
-  const local = localDemos(env);
-  if (local.length) return { demos: local, intro: localIntro(env) };
-  if (!client || !env.NEXT_PUBLIC_MEDIA_BASE_URL) return { demos: [], intro: null };
+const catalogColumns = 'placement_key,asset_id,presentation,manifest';
+const unavailableIntro = () => ({ intro: null, introStatus: 'unavailable' });
+
+// Anonymous, processed media only. No session or consent is needed to watch the intro.
+export async function loadIntroPresentation(client, env = process.env, timeoutMs = 4500) {
+  const local = localIntro(env);
+  if (local) return { intro: local, introStatus: 'ready' };
+  if (!client || !env.NEXT_PUBLIC_MEDIA_BASE_URL) return unavailableIntro();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 1500);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const { data, error } = await client.from('media_demo_catalog').select('placement_key,asset_id,presentation,manifest')
-      .order('placement_key').limit(50).abortSignal(controller.signal);
-    const all = error || !Array.isArray(data) ? [] : data.map(row => publishedDemo(row, env.NEXT_PUBLIC_MEDIA_BASE_URL)).filter(Boolean);
-    return { demos: all.filter(demo => demo.id !== 'yuqi-intro'), intro: all.find(demo => demo.id === 'yuqi-intro') || null };
-  } catch { return { demos: [], intro: null }; }
+    const { data, error } = await client.from('media_demo_catalog').select(catalogColumns)
+      .eq('placement_key', 'yuqi-intro').abortSignal(controller.signal).maybeSingle();
+    if (error) return unavailableIntro();
+    if (!data) return { intro: null, introStatus: 'absent' };
+    const intro = publishedDemo(data, env.NEXT_PUBLIC_MEDIA_BASE_URL);
+    return intro?.id === 'yuqi-intro' ? { intro, introStatus: 'ready' } : unavailableIntro();
+  } catch { return unavailableIntro(); }
   finally { clearTimeout(timeout); }
 }
+
+// How long one read of the catalog may take, per try.
+// A background rebuild has nobody waiting, so it gets the same 8 seconds as the page's other reads.
+export const REBUILD_READ_TIMEOUTS_MS = [3000, 5000];
+// A visitor is waiting for a server-rendered page: the earlier 1.5-second limit, tried twice.
+export const REQUEST_READ_TIMEOUTS_MS = [1500, 1500];
+// A page built without its videos is rebuilt this soon instead of after the usual five minutes.
+export const MEDIA_RETRY_SECONDS = 15;
+
+// No answer (timeout, network) or a busy database can succeed on the next try; other errors cannot.
+const temporaryFailure = status => !status || status === 408 || status === 429 || status >= 500;
+
+async function readCatalogRows(client, timeoutMs) {
+  const controller = new AbortController();
+  // Settle at the deadline even if the client ignores the abort.
+  const deadline = new Promise(resolve => controller.signal.addEventListener('abort',
+    () => resolve({ error: { message: `no answer within ${timeoutMs} ms` }, status: 0 }), { once: true }));
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const { data, error, status } = await Promise.race([
+      client.from('media_demo_catalog').select(catalogColumns).order('placement_key').limit(50).abortSignal(controller.signal),
+      deadline,
+    ]);
+    if (!error && Array.isArray(data)) return { rows: data };
+    return { temporary: temporaryFailure(status), reason: error?.message || 'unexpected response' };
+  } catch (error) { return { temporary: true, reason: error?.message || 'request failed' }; }
+  finally { clearTimeout(timeout); }
+}
+
+// A failed lookup is recoverable, not evidence that the videos were removed: the result is marked
+// `degraded` so a caller can tell "could not read" from "there are none" (see keepPublishedPage).
+export async function loadMediaCatalog(client, env = process.env, { timeouts = REBUILD_READ_TIMEOUTS_MS, warn = console.warn } = {}) {
+  const local = localDemos(env);
+  if (local.length) return { demos: local, intro: localIntro(env), introStatus: 'ready' };
+  if (!client || !env.NEXT_PUBLIC_MEDIA_BASE_URL) return { demos: [], ...unavailableIntro() };
+  let read;
+  for (const timeoutMs of timeouts) {
+    read = await readCatalogRows(client, timeoutMs);
+    if (read.rows || !read.temporary) break;
+  }
+  if (!read.rows) {
+    warn(`[media] catalog could not be read (${read.temporary ? 'temporary, retried' : 'not retried'}): ${read.reason}`);
+    return { demos: [], ...unavailableIntro(), ...(read.temporary ? { degraded: true } : {}) };
+  }
+  const data = read.rows;
+  const all = data.map(row => publishedDemo(row, env.NEXT_PUBLIC_MEDIA_BASE_URL)).filter(Boolean);
+  const intro = all.find(demo => demo.id === 'yuqi-intro') || null;
+  // A full page may omit the alphabetically last placement; recover with a targeted read.
+  const unknown = data.length === 50 || data.some(row => row.placement_key === 'yuqi-intro');
+  return { demos: all.filter(demo => demo.id !== 'yuqi-intro'), intro,
+    introStatus: intro ? 'ready' : unknown ? 'unavailable' : 'absent' };
+}
+
+// For pages generated at build time and regenerated in the background (home, /works-list, /blogs).
+// Publishing a rebuild that could not read the catalog would replace a page that has its videos
+// with one that has none, for at least five minutes and until the next visitor comes by. Abandoning
+// that rebuild keeps the page already being served; Next.js tries again on the next visit.
+// The build itself never fails over this: it publishes without videos and asks for an early rebuild.
+export function keepPublishedPage(media, env = process.env) {
+  if (media.degraded && env.NODE_ENV === 'production' && env.NEXT_PHASE !== 'phase-production-build') {
+    throw new Error('Media catalog could not be read; keeping the page that is already published');
+  }
+  return media;
+}
+
+export const mediaRevalidate = (media, seconds) => (media.degraded ? Math.min(MEDIA_RETRY_SECONDS, seconds) : seconds);

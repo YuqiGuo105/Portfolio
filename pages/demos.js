@@ -3,12 +3,14 @@ import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import Layout from '../src/layout/Layout';
 import SeoHead from '../src/components/SeoHead';
 import DemoVideo from '../src/components/media/DemoVideo';
-import { loadMediaCatalog } from '../src/lib/media/publishedCatalog.mjs';
+import { loadMediaCatalog, REQUEST_READ_TIMEOUTS_MS } from '../src/lib/media/publishedCatalog.mjs';
 import { publicServerClient } from '../src/lib/publicContent.mjs';
 import styles from '../src/components/media/Demos.module.css';
 
 export async function getServerSideProps() {
-  const { demos } = await loadMediaCatalog(publicServerClient());
+  const { demos, degraded } = await loadMediaCatalog(publicServerClient(), undefined, { timeouts: REQUEST_READ_TIMEOUTS_MS });
+  // "Could not read the catalog" is a temporary error, not a page that does not exist.
+  if (degraded) throw new Error('Media catalog could not be read');
   return demos.length ? { props: { demos } } : { notFound: true };
 }
 

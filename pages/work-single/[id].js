@@ -15,7 +15,7 @@ import { renderMedia } from "../../src/lib/media/render";
 import MediaEnhancer from "../../src/components/media/MediaEnhancer";
 import DemoVideo from "../../src/components/media/DemoVideo";
 import { demoForContent } from "../../src/lib/media/demoCatalog.mjs";
-import { loadMediaCatalog } from "../../src/lib/media/publishedCatalog.mjs";
+import { loadMediaCatalog, MEDIA_RETRY_SECONDS, REQUEST_READ_TIMEOUTS_MS } from "../../src/lib/media/publishedCatalog.mjs";
 import demoStyles from "../../src/components/media/Demos.module.css";
 import { localArticleDraft } from "../../src/lib/media/localArticleDraft.mjs";
 
@@ -71,11 +71,15 @@ export async function getServerSideProps({ params, res }) {
   const currentIndex = projects.findIndex((item) => item.id === id);
   const nextProject = currentIndex >= 0 ? projects[currentIndex + 1] || null : null;
 
-  res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=600");
+  const media = await loadMediaCatalog(supabaseServer, undefined, { timeouts: REQUEST_READ_TIMEOUTS_MS });
+  // A copy rendered without its video is kept only briefly, so the next render can bring it back.
+  res.setHeader("Cache-Control", media.degraded
+    ? `public, s-maxage=${MEDIA_RETRY_SECONDS}`
+    : "public, s-maxage=60, stale-while-revalidate=600");
 
   return {
     props: {
-      demo: demoForContent((await loadMediaCatalog(supabaseServer)).demos, `project:${id}`),
+      demo: demoForContent(media.demos, `project:${id}`),
       project: {
         id: project.id,
         title: project.title || "",

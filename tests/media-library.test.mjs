@@ -35,9 +35,10 @@ test('published catalog only exposes safe media paths and PR links', () => {
   assert.equal(publishedDemo(row, 'https://storage.googleapis.com/public'), null);
 });
 test('production never uses local catalog and lookup failure is harmless', async () => {
-  assert.deepEqual(await loadMediaCatalog(null, { NODE_ENV: 'production', MEDIA_LOCAL_REVIEW: '1' }), { demos: [], intro: null });
+  assert.deepEqual(await loadMediaCatalog(null, { NODE_ENV: 'production', MEDIA_LOCAL_REVIEW: '1' }), { demos: [], intro: null, introStatus: 'unavailable' });
   const client = { from() { throw new Error('offline'); } };
-  assert.deepEqual(await loadMediaCatalog(client, { NEXT_PUBLIC_MEDIA_BASE_URL: 'https://example.com' }), { demos: [], intro: null });
+  assert.deepEqual(await loadMediaCatalog(client, { NEXT_PUBLIC_MEDIA_BASE_URL: 'https://example.com' }, { warn() {} }),
+    { demos: [], intro: null, introStatus: 'unavailable', degraded: true });
 });
 
 test('asset-backed introduction resolves only processed full HLS, poster and levels', () => {

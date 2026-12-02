@@ -7,7 +7,7 @@ import SeoHead from "../src/components/SeoHead";
 import LogInDialog from "../src/components/LogInDialog";
 import ProjectHoverVideo from "../src/components/media/ProjectHoverVideo";
 import { demoForContent } from "../src/lib/media/demoCatalog.mjs";
-import { loadMediaCatalog } from "../src/lib/media/publishedCatalog.mjs";
+import { keepPublishedPage, loadMediaCatalog, mediaRevalidate } from "../src/lib/media/publishedCatalog.mjs";
 import {
   BLOG_CARD_COLUMNS,
   LIFE_BLOG_CARD_COLUMNS,
@@ -56,7 +56,8 @@ export async function getStaticProps() {
     orEmpty(() => loadLifeBlogCards(client), [], "life blogs"),
     loadMediaCatalog(client),
   ]);
-  return { props: { initialBlogs: combineBlogs(techBlogs, lifeBlogs), demos: media.demos }, revalidate: LIST_REVALIDATE_SECONDS };
+  keepPublishedPage(media);
+  return { props: { initialBlogs: combineBlogs(techBlogs, lifeBlogs), demos: media.demos }, revalidate: mediaRevalidate(media, LIST_REVALIDATE_SECONDS) };
 }
 
 // Pagination Component
