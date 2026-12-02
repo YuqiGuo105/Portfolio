@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trackWidget } from '../lib/widgetTelemetry';
+import { createMetricsPoller } from '../lib/monitoringPoller.mjs';
 import { useServiceHoverDetails } from "./ServiceHoverDetails";
 // The visitor globe with its live layer (presence, arrivals, guestbook flags).
 const LiveGlobe = dynamic(() => import("./LiveGlobe"), { ssr: false });
@@ -286,7 +287,6 @@ const DashboardPanels = () => {
   useEffect(() => {
     let mounted = true;
 
-    const yieldToBrowser = () => new Promise((r) => setTimeout(r, 0));
     const runIdle =
       typeof window !== "undefined" && "requestIdleCallback" in window
         ? (fn) => window.requestIdleCallback(fn, { timeout: 2500 })
@@ -307,7 +307,9 @@ const DashboardPanels = () => {
     const fetchVisitors = async () => {
       setIsVisitorsLoading(true);
 
-      try {
+      // Pins and numbers are requested side by side: the numbers used to wait for the pins,
+      // which put them about four seconds later on a first visit.
+      const loadPins = async () => {
         // ---------------- PHASE 0 (CRITICAL): backend-aggregated pins ----------------
         // Hit the public aggregator endpoint instead of running a Supabase
         // SELECT on visitor_logs. Returns one row per geo_area_id with the
@@ -348,10 +350,10 @@ const DashboardPanels = () => {
         } catch (err) {
           console.warn("backend pin fetch failed; globe will rely on cached pins:", err?.message || err);
         }
+      };
+      const pinsLoaded = loadPins();
 
-        // yield so globe can paint pins immediately
-        await yieldToBrowser();
-
+      try {
         // ---------------- PHASE 1: aggregate summary only ----------------
         const [summary30Res, summaryTodayRes] = await Promise.all([
           fetch("/api/analytics/visits/summary?window=30d"),
@@ -412,6 +414,7 @@ const DashboardPanels = () => {
       } catch (e) {
         console.error("Failed to load aggregate visitor analytics", e);
       } finally {
+        await pinsLoaded;
         if (mounted) setIsVisitorsLoading(false);
       }
     };
@@ -449,31 +452,15 @@ const DashboardPanels = () => {
      Platform Monitoring (Grafana Cloud / Prometheus)
      ============================================================ */
   useEffect(() => {
-    let mounted = true;
-
-    const fetchMetrics = async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch("/api/metrics");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        if (mounted && json?.services) {
-          setMetrics(json);
-        }
-      } catch (error) {
-        console.error("Failed to load platform metrics", error);
-      } finally {
-        if (mounted) setIsMetricsLoading(false);
-      }
-    };
-
-    fetchMetrics();
-    const interval = setInterval(fetchMetrics, 30000); // refresh every 30s
-
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
+    // Fetches as soon as the tab is visible, retries a failed load within seconds, then every 30s.
+    const poller = createMetricsPoller({
+      intervalMs: 30000, // refresh every 30s
+      // A copy the CDN kept from earlier is labelled "cached" until the newer one arrives.
+      onData: (json) => setMetrics(Date.now() - Date.parse(json.updatedAt) > 60000 ? { ...json, stale: true } : json),
+      onSettled: () => setIsMetricsLoading(false),
+    });
+    poller.start();
+    return poller.stop;
   }, []);
 
   const monitoredServices = metrics?.services || [];

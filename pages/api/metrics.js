@@ -9,15 +9,17 @@
 
 import { monitoringServices } from "../../src/lib/monitoringSummary.mjs";
 import { loadMonitoringRegistry, publicJobSelector } from "../../src/lib/server/monitoringRegistry.mjs";
+import { createOverviewHandler, createSnapshotCoordinator, valkeySnapshotStore } from "../../src/lib/server/monitoringSnapshot.mjs";
+import { valkeyClient } from "../../src/lib/rateLimiter";
 
 const PROM_BASE =
   "https://loyalcaravan951.grafana.net/api/datasources/proxy/uid/grafanacloud-prom/api/v1";
 const CACHE_SECONDS = 30;
 const QUERY_TIMEOUT_MS = 8000;
 
-let cache = { payload: null, fetchedAtMs: 0 };
-
-async function promQuery(query, token) {
+// A failed query still yields an empty list, as before, but is counted in `stats` so the result
+// can be marked partial instead of being cached like a complete one.
+async function promQuery(query, token, stats) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), QUERY_TIMEOUT_MS);
   try {
@@ -31,17 +33,18 @@ async function promQuery(query, token) {
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return [];
+    if (!res.ok) { stats.failed += 1; return []; }
     const data = await res.json();
     return data?.data?.result || [];
   } catch {
     clearTimeout(timer);
+    stats.failed += 1;
     return [];
   }
 }
 
 // Range query -> array of { t (ms), v (number) } for the first series.
-async function promRange(query, token, windowSeconds = 3600, step = 120) {
+async function promRange(query, token, stats, windowSeconds = 3600, step = 120) {
   const end = Math.floor(Date.now() / 1000);
   const start = end - windowSeconds;
   const controller = new AbortController();
@@ -62,7 +65,7 @@ async function promRange(query, token, windowSeconds = 3600, step = 120) {
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return [];
+    if (!res.ok) { stats.failed += 1; return []; }
     const data = await res.json();
     const series = data?.data?.result?.[0]?.values || [];
     return series.map(([t, v]) => ({
@@ -71,139 +74,116 @@ async function promRange(query, token, windowSeconds = 3600, step = 120) {
     }));
   } catch {
     clearTimeout(timer);
+    stats.failed += 1;
     return [];
   }
 }
 
-export default async function handler(req, res) {
-  if (req.method !== "GET") { res.setHeader("Allow", "GET"); return res.status(405).end(); }
-  const token = process.env.GRAFANA_RENDER_TOKEN;
-  if (!token) {
-    res.status(503).json({ error: "GRAFANA_RENDER_TOKEN not configured" });
-    return;
-  }
-
-  const now = Date.now();
-  let registry;
-  try { registry = await loadMonitoringRegistry(); }
-  catch { return res.status(503).json({ error: 'Monitoring registry unavailable' }); }
-  const { catalog, revision } = registry;
+// Runs the twenty queries and shapes the overview. Called by at most one request at a time
+// (see src/lib/server/monitoringSnapshot.mjs); throws when Grafana has no availability samples.
+async function buildOverview({ token, catalog, revision, now }) {
   const scope = publicJobSelector(catalog);
-  if (cache.payload?.registryRevision !== revision) cache = { payload: null, fetchedAtMs: 0 };
-  if (cache.payload && now - cache.fetchedAtMs < CACHE_SECONDS * 1000) {
-    res.setHeader("Cache-Control", `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=60`);
-    res.setHeader("X-Cache", "HIT");
-    res.status(200).json(cache.payload);
-    return;
+  const stats = { failed: 0 };
+
+  const [up, heapPct, uptime, threads, reqRate, errRate, sampleAt, probe, probeAt, probeDuration, probeStatus] = await Promise.all([
+    promQuery(`min by (job) (up{${scope}})`, token, stats),
+    promQuery(
+      `sum by (job) (jvm_memory_used_bytes{${scope},area="heap"}) / sum by (job) (jvm_memory_max_bytes{${scope},area="heap"}) * 100`,
+      token, stats
+    ),
+    promQuery(`max by (job) (process_uptime_seconds{${scope}})`, token, stats),
+    promQuery(`sum by (job) (jvm_threads_live_threads{${scope}})`, token, stats),
+    promQuery(`sum by (job) (rate(http_server_requests_seconds_count{${scope}}[5m]))`, token, stats),
+    promQuery(
+      `sum by (job) (rate(http_server_requests_seconds_count{${scope},outcome=~"SERVER_ERROR|CLIENT_ERROR"}[5m]))`,
+      token, stats
+    ),
+    promQuery(`max by (job) (timestamp(up{${scope}}))`, token, stats),
+    promQuery(`min by (job) (probe_success{${scope}})`, token, stats),
+    promQuery(`max by (job) (timestamp(probe_success{${scope}}))`, token, stats),
+    promQuery(`max by (job) (probe_duration_seconds{${scope}}) * 1000`, token, stats),
+    promQuery(`max by (job) (probe_http_status_code{${scope}})`, token, stats),
+  ]);
+
+  if (up.length === 0 && probe.length === 0 && Object.keys(catalog).length > 0) {
+    throw new Error("Grafana Cloud returned no availability samples");
   }
 
-  try {
-    const [up, heapPct, uptime, threads, reqRate, errRate, sampleAt, probe, probeAt, probeDuration, probeStatus] = await Promise.all([
-      promQuery(`min by (job) (up{${scope}})`, token),
+  const services = monitoringServices({ up, heapPct, uptime, threads, reqRate, errRate, sampleAt, probe, probeAt, probeDuration, probeStatus }, Math.floor(now / 1000), catalog);
+
+  const upCount = services.filter((s) => s.up).length;
+  const unknownCount = services.filter((s) => s.noMetrics).length;
+  const totalReq = services.reduce((sum, s) => sum + (s.reqPerSec || 0), 0);
+
+  // Aggregate gauges (instant) + time-series (range) for a Grafana-like view.
+  const [heapGauge, nonHeapGauge, cpuGauge, sysCpuGauge, cpuRateGauge, loadAvgGauge, heapSeries, reqSeries, threadSeries] =
+    await Promise.all([
       promQuery(
-        `sum by (job) (jvm_memory_used_bytes{${scope},area="heap"}) / sum by (job) (jvm_memory_max_bytes{${scope},area="heap"}) * 100`,
-        token
+        `sum(jvm_memory_used_bytes{${scope},area="heap"})/sum(jvm_memory_max_bytes{${scope},area="heap"})*100`,
+        token, stats
       ),
-      promQuery(`max by (job) (process_uptime_seconds{${scope}})`, token),
-      promQuery(`sum by (job) (jvm_threads_live_threads{${scope}})`, token),
-      promQuery(`sum by (job) (rate(http_server_requests_seconds_count{${scope}}[5m]))`, token),
       promQuery(
-        `sum by (job) (rate(http_server_requests_seconds_count{${scope},outcome=~"SERVER_ERROR|CLIENT_ERROR"}[5m]))`,
-        token
+        `sum(jvm_memory_used_bytes{${scope},area="nonheap"})/sum(jvm_memory_committed_bytes{${scope},area="nonheap"})*100`,
+        token, stats
       ),
-      promQuery(`max by (job) (timestamp(up{${scope}}))`, token),
-      promQuery(`min by (job) (probe_success{${scope}})`, token),
-      promQuery(`max by (job) (timestamp(probe_success{${scope}}))`, token),
-      promQuery(`max by (job) (probe_duration_seconds{${scope}}) * 1000`, token),
-      promQuery(`max by (job) (probe_http_status_code{${scope}})`, token),
+      promQuery(`avg(process_cpu_usage{${scope}})*100`, token, stats),
+      promQuery(`avg(system_cpu_usage{${scope}})*100`, token, stats),
+      promQuery(`avg(rate(process_cpu_time_ns_total{${scope}}[5m])) / 10000000`, token, stats),
+      promQuery(`avg(system_load_average_1m{${scope}}) / avg(system_cpu_count{${scope}}) * 100`, token, stats),
+      promRange(
+        `sum(jvm_memory_used_bytes{${scope},area="heap"})/sum(jvm_memory_max_bytes{${scope},area="heap"})*100`,
+        token, stats
+      ),
+      promRange(`sum(rate(http_server_requests_seconds_count{${scope}}[5m]))`, token, stats),
+      promRange(`sum(jvm_threads_live_threads{${scope}})`, token, stats),
     ]);
 
-    if (up.length === 0 && probe.length === 0 && Object.keys(catalog).length > 0) {
-      if (cache.payload && now - cache.fetchedAtMs < 300_000) {
-        res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=300");
-        res.setHeader("X-Cache", "STALE-ON-METRICS-GAP");
-        res.status(200).json({ ...cache.payload, stale: true });
-        return;
-      }
-      throw new Error("Grafana Cloud returned no availability samples");
+  const firstVal = (r) => {
+    const v = r?.[0]?.value?.[1];
+    const n = Number.parseFloat(v);
+    return Number.isNaN(n) ? null : Math.round(n * 10) / 10;
+  };
+
+  const firstUsablePct = (...results) => {
+    for (const result of results) {
+      const value = firstVal(result);
+      if (value != null && value >= 0) return value;
     }
+    return null;
+  };
 
-    const services = monitoringServices({ up, heapPct, uptime, threads, reqRate, errRate, sampleAt, probe, probeAt, probeDuration, probeStatus }, Math.floor(now / 1000), catalog);
-
-    const upCount = services.filter((s) => s.up).length;
-    const unknownCount = services.filter((s) => s.noMetrics).length;
-    const totalReq = services.reduce((sum, s) => sum + (s.reqPerSec || 0), 0);
-
-    // Aggregate gauges (instant) + time-series (range) for a Grafana-like view.
-    const [heapGauge, nonHeapGauge, cpuGauge, sysCpuGauge, cpuRateGauge, loadAvgGauge, heapSeries, reqSeries, threadSeries] =
-      await Promise.all([
-        promQuery(
-          `sum(jvm_memory_used_bytes{${scope},area="heap"})/sum(jvm_memory_max_bytes{${scope},area="heap"})*100`,
-          token
-        ),
-        promQuery(
-          `sum(jvm_memory_used_bytes{${scope},area="nonheap"})/sum(jvm_memory_committed_bytes{${scope},area="nonheap"})*100`,
-          token
-        ),
-        promQuery(`avg(process_cpu_usage{${scope}})*100`, token),
-        promQuery(`avg(system_cpu_usage{${scope}})*100`, token),
-        promQuery(`avg(rate(process_cpu_time_ns_total{${scope}}[5m])) / 10000000`, token),
-        promQuery(`avg(system_load_average_1m{${scope}}) / avg(system_cpu_count{${scope}}) * 100`, token),
-        promRange(
-          `sum(jvm_memory_used_bytes{${scope},area="heap"})/sum(jvm_memory_max_bytes{${scope},area="heap"})*100`,
-          token
-        ),
-        promRange(`sum(rate(http_server_requests_seconds_count{${scope}}[5m]))`, token),
-        promRange(`sum(jvm_threads_live_threads{${scope}})`, token),
-      ]);
-
-    const firstVal = (r) => {
-      const v = r?.[0]?.value?.[1];
-      const n = Number.parseFloat(v);
-      return Number.isNaN(n) ? null : Math.round(n * 10) / 10;
-    };
-
-    const firstUsablePct = (...results) => {
-      for (const result of results) {
-        const value = firstVal(result);
-        if (value != null && value >= 0) return value;
-      }
-      return null;
-    };
-
-    const payload = {
-      registryRevision: revision,
-      updatedAt: new Date().toISOString(),
-      summary: {
-        total: services.length,
-        up: upCount,
-        unknown: unknownCount,
-        down: services.length - upCount - unknownCount,
-        requestsPerSec: Math.round(totalReq * 100) / 100,
-      },
-      gauges: {
-        heapPct: firstVal(heapGauge),
-        nonHeapPct: firstVal(nonHeapGauge),
-        cpuPct: firstUsablePct(cpuGauge, sysCpuGauge, cpuRateGauge, loadAvgGauge),
-      },
-      timeseries: {
-        heap: heapSeries,
-        requests: reqSeries,
-        threads: threadSeries,
-      },
-      services,
-    };
-
-    cache = { payload, fetchedAtMs: now };
-    res.setHeader("Cache-Control", `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=60`);
-    res.setHeader("X-Cache", "MISS");
-    res.status(200).json(payload);
-  } catch (err) {
-    if (cache.payload && now - cache.fetchedAtMs < 300_000) {
-      res.setHeader("X-Cache", "STALE-ON-ERROR");
-      res.status(200).json({ ...cache.payload, stale: true });
-      return;
-    }
-    res.status(502).json({ error: "Failed to query metrics", message: err?.message });
-  }
+  return {
+    registryRevision: revision,
+    updatedAt: new Date(now).toISOString(),
+    // Some queries failed: shown as it is, replaced sooner, and never preferred over a complete copy.
+    ...(stats.failed > 0 ? { partial: true } : {}),
+    summary: {
+      total: services.length,
+      up: upCount,
+      unknown: unknownCount,
+      down: services.length - upCount - unknownCount,
+      requestsPerSec: Math.round(totalReq * 100) / 100,
+    },
+    gauges: {
+      heapPct: firstVal(heapGauge),
+      nonHeapPct: firstVal(nonHeapGauge),
+      cpuPct: firstUsablePct(cpuGauge, sysCpuGauge, cpuRateGauge, loadAvgGauge),
+    },
+    timeseries: {
+      heap: heapSeries,
+      requests: reqSeries,
+      threads: threadSeries,
+    },
+    services,
+  };
 }
+
+// Live data first; when Grafana is slow or down, the last complete result kept in Valkey is served
+// instead (see src/lib/server/monitoringSnapshot.mjs). One request queries Grafana at a time.
+export default createOverviewHandler({
+  getToken: () => process.env.GRAFANA_RENDER_TOKEN,
+  loadRegistry: loadMonitoringRegistry,
+  build: buildOverview,
+  snapshots: createSnapshotCoordinator({ store: valkeySnapshotStore(valkeyClient), freshMs: CACHE_SECONDS * 1000 }),
+  freshSeconds: CACHE_SECONDS,
+});

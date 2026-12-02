@@ -1,5 +1,7 @@
 import { parseDocument } from 'yaml';
 import { createHash } from 'node:crypto';
+import { valkeyJsonStore } from './monitoringSnapshot.mjs';
+import { valkeyClient } from '../rateLimiter.js';
 
 const SOURCE = 'https://raw.githubusercontent.com/YuqiGuo105/portfolio-admin-service/main/monitoring/services.yaml';
 const LIMIT = 65536;
@@ -26,8 +28,13 @@ export function parsePublicRegistry(source) {
   return { catalog: Object.fromEntries(entries), revision: createHash('sha256').update(source).digest('hex').slice(0, 16) };
 }
 
-export function createRegistryLoader({ fetchImpl = fetch, now = Date.now, ttlMs = 300000, maxStaleMs = 900000, timeoutMs = 2500 } = {}) {
+// `shared` ({ get, set }, optional) keeps the public projection where other instances can read it,
+// so an instance that starts while GitHub is unreachable is not left without a registry. The same
+// 15-minute limit applies to it as to an instance's own last-known copy.
+export function createRegistryLoader({ fetchImpl = fetch, now = Date.now, ttlMs = 300000, maxStaleMs = 900000, timeoutMs = 2500, shared = null } = {}) {
   let cached, fetchedAt = 0, retryAt = 0, pending;
+  const validShared = value => value && Number.isFinite(value.at) && now() - value.at < maxStaleMs && value.at <= now() + 60000
+    && typeof value.revision === 'string' && value.catalog && typeof value.catalog === 'object' && !Array.isArray(value.catalog);
   return async function load() {
     if (cached && now() - fetchedAt < ttlMs) return cached;
     if (now() < retryAt) {
@@ -53,10 +60,17 @@ export function createRegistryLoader({ fetchImpl = fetch, now = Date.now, ttlMs 
         } finally { await reader.cancel(); }
         cached = parsePublicRegistry(Buffer.concat(chunks).toString('utf8'));
         fetchedAt = now(); retryAt = 0;
+        try { await shared?.set({ ...cached, at: fetchedAt }, maxStaleMs); } catch { /* best effort */ }
         return cached;
       } catch {
         retryAt = now() + 30000;
         if (cached && now() - fetchedAt < maxStaleMs) return cached;
+        let last = null;
+        try { last = await shared?.get(); } catch { /* treated as absent */ }
+        if (validShared(last)) {
+          cached = { catalog: last.catalog, revision: last.revision }; fetchedAt = last.at;
+          return cached;
+        }
         // Fail closed on cold starts instead of exposing removed/private entries from a bundled list.
         throw new Error('Monitoring registry unavailable');
       } finally { clearTimeout(timer); }
@@ -65,7 +79,11 @@ export function createRegistryLoader({ fetchImpl = fetch, now = Date.now, ttlMs 
   };
 }
 
-export const loadMonitoringRegistry = createRegistryLoader();
+const registryStore = valkeyJsonStore(valkeyClient, { prefix: 'monitoring:registry:v1' });
+export const loadMonitoringRegistry = createRegistryLoader({ shared: {
+  get: async () => (await registryStore.getMany(['public']))?.[0] ?? null,
+  set: (value, ttlMs) => registryStore.set('public', value, ttlMs),
+} });
 export const loadPublicServiceCatalog = async () => (await loadMonitoringRegistry()).catalog;
 
 export function publicJobSelector(catalog) {

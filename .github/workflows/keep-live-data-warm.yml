@@ -1,0 +1,35 @@
+name: Keep live data warm
+
+# Every five minutes, ask the site for its monitoring overview and visitor numbers. Each request
+# makes the site fetch live data and store it as the backup that visitors get when the live
+# sources are slow, so that backup is never more than a few minutes old. No secrets are used:
+# these are the same public requests a visitor's browser makes.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-live-data-warm
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request live data
+        run: |
+          for path in \
+            "/api/metrics" \
+            "/api/analytics/visits/markers?window=all" \
+            "/api/analytics/visits/summary?window=30d" \
+            "/api/analytics/visits/summary?days=1"; do
+            # A unique query string would bypass the CDN; the plain address is enough, because the
+            # CDN keeps these answers for at most a minute or two.
+            curl --silent --show-error --max-time 20 --output /dev/null \
+              --write-out "%{http_code} %{time_total}s x-cache=%header{x-cache} $path\n" \
+              "https://www.yuqi.site$path" || true
+          done

@@ -94,3 +94,22 @@ test('changing a service template invalidates cached metrics immediately', async
   assert.equal(Object.hasOwn(await invoke(), 'probeHistory'), false);
   assert.equal(calls, 4);
 });
+test('an instance that starts while GitHub is unreachable uses the shared last-known registry, within the same 15 minutes', async () => {
+  let time = 1_000_000, saved = null, fail = false;
+  const shared = { get: async () => saved, set: async value => { saved = structuredClone(value); } };
+  const fetchImpl = async () => { if (fail) throw Error('offline'); return new Response(yaml()); };
+  const healthy = createRegistryLoader({ now: () => time, fetchImpl, shared });
+  const first = await healthy();
+  assert.equal(saved.revision, first.revision); assert.equal(saved.at, time);
+  assert.doesNotMatch(JSON.stringify(saved), /run\.app|"endpoint"/); // only the public projection is shared
+  fail = true; time += 600_000;
+  const cold = await createRegistryLoader({ now: () => time, fetchImpl, shared })();
+  assert.deepEqual(cold, first);
+  time += 300_001; // 15 minutes after it was read from GitHub: fail closed again
+  await assert.rejects(createRegistryLoader({ now: () => time, fetchImpl, shared }), /registry unavailable/);
+  for (const bad of [null, {}, { at: time, revision: 1, catalog: {} }, { at: time, revision: 'r', catalog: [] }, { at: time + 3_600_000, revision: 'r', catalog: {} }]) {
+    saved = bad;
+    await assert.rejects(createRegistryLoader({ now: () => time, fetchImpl, shared }), /registry unavailable/);
+  }
+  await assert.rejects(createRegistryLoader({ now: () => time, fetchImpl, shared: { get: async () => { throw Error('x'); }, set: async () => {} } }), /registry unavailable/);
+});

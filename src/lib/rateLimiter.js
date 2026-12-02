@@ -39,7 +39,15 @@ function getValkeyUrl() {
 async function getClient() {
   const url = getValkeyUrl();
   if (!url) return null; // never configured — always use fallback
-  if (clientPromise) return clientPromise;
+  if (clientPromise) {
+    // The connection does not reconnect by itself. A closed one is forgotten, so this request
+    // opens a new connection instead of failing against the old one until the instance is recycled.
+    const current = clientPromise;
+    const client = await current;
+    if (!client || client.isReady) return client;
+    if (clientPromise === current) clientPromise = null;
+    return getClient();
+  }
   clientPromise = (async () => {
     const client = createClient({
       url,
