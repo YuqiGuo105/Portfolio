@@ -469,6 +469,7 @@ Restrict the API key to the reCAPTCHA Enterprise API. Never expose
 * Use the AI chat widget to ask questions about the portfolio.
 * Use the Admin Dashboard to edit portfolio content.
 * Use Supabase as the source of truth for editable content.
+* Article and project reactions, moderated comments, and local verification: [Content engagement](docs/CONTENT_ENGAGEMENT.md).
 * Use OpenSearch for fast search experiences.
 * Use Kafka consumers to keep search, RAG, and notifications in sync.
 

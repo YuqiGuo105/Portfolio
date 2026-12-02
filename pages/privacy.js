@@ -11,6 +11,7 @@ export default function PrivacyPage() {
       <p>This policy describes information processed when you browse yuqi.site, use its interactive features, subscribe to updates, or sign in to a protected account.</p>
 
       <h2>Information collected</h2>
+      <p>Article and project comments store the name and message you submit, and are reviewed before publication. Reactions use a first-party, HttpOnly visitor cookie lasting up to one year to remember and remove your choices. Only a keyed anonymous identifier is stored with reactions; names, comments and review records remain until removed by the site owner. This feature does not collect an email address.</p>
       <ul>
         <li><strong>Usage and diagnostics:</strong> page views, interaction events, read progress, referrer, device and browser characteristics, approximate location, session identifiers, and service errors.</li>
         <li><strong>Information you provide:</strong> contact details, comments, subscription preferences, account information, prompts, and files you intentionally submit to a feature.</li>

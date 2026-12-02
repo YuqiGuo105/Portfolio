@@ -54,6 +54,11 @@ jobs:
       - name: Contact form abuse protection
         run: npm run test:contact
 
+      - name: Article reactions and moderated comments
+        run: |
+          npm install --prefix "$RUNNER_TEMP/engagement-db" --no-audit --no-fund @electric-sql/pglite@0.3.15
+          PGLITE_MODULE="$RUNNER_TEMP/engagement-db/node_modules/@electric-sql/pglite/dist/index.js" npm run test:engagement
+
       - name: Discovery and shared moderation
         run: npm run test:discovery
 

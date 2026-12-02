@@ -4,7 +4,7 @@ import { useRouter } from 'next/router';
 import { useRef } from 'react';
 import ArticleDiagrams from '../../src/components/ArticleDiagrams';
 import SeoHead, { absoluteUrl } from "../../src/components/SeoHead";
-import BlogComments from "../../src/components/BlogComments";
+import ContentEngagement from "../../src/components/ContentEngagement";
 import { supabaseServer } from '../../src/supabase/supabaseServer';
 // isomorphic-dompurify pulls in jsdom, whose optional native deps are not
 // available in Vercel's Node.js serverless runtime — loading it threw at
@@ -169,7 +169,7 @@ const BlogSingle = ({ blog, demo = null }) => {
               </div>
 
               {/* Comments Section */}
-              <BlogComments blogId={blog.id} blogType="technical" />
+              <ContentEngagement contentId={String(blog.id)} contentType="BLOG" />
             </div>
 
           </div>

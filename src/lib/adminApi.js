@@ -103,6 +103,10 @@ export const adminApi = {
     resume(id) { return request('/api/admin/referrals', { method: 'POST', body: JSON.stringify({ id, action: 'resume' }) }); },
     offer(change) { return request('/api/admin/referrals', { method: 'POST', body: JSON.stringify(change) }); },
   },
+  contentComments: {
+    list(status = 'pending', cursor = '') { return request(`/api/admin/content-comments?status=${encodeURIComponent(status)}&cursor=${encodeURIComponent(cursor)}`); },
+    review(id, status, expected) { return request('/api/admin/content-comments', { method: 'POST', body: JSON.stringify({ id, status, expected }) }); },
+  },
   globeFlags: {
     list(status = "pending") {
       return request(`/api/admin/globe-flags?status=${encodeURIComponent(status)}`);

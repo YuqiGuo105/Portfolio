@@ -8,6 +8,7 @@
 .gitignore
 .env
 .next
+.next-engagement
 .next-discovery*
 .next-talk*
 .next-chat*

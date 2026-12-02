@@ -5,6 +5,7 @@ import Link from "next/link";
 import Layout from "../../src/layout/Layout";
 import RelatedContent from "../../src/components/discovery/RelatedContent";
 import ArticleDiagrams from "../../src/components/ArticleDiagrams";
+import ContentEngagement from "../../src/components/ContentEngagement";
 import { readTimeMachineFigure, timeMachineSteps } from "../../src/lib/architectureEvolution.mjs";
 import evolutionData from "../../docs/architecture/platform-evolution.json";
 import SeoHead, { absoluteUrl } from "../../src/components/SeoHead";
@@ -234,6 +235,7 @@ export default function WorkSingle({ project, evolution, nextProject, demo = nul
                   item.container,
                   `${project.id}-${item.index}`,
                 ))}
+                <ContentEngagement contentId={String(project.id)} contentType="PROJECT" />
               </div>
             </div>
           </div>
