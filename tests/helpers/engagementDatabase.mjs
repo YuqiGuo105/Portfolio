@@ -18,7 +18,7 @@ export async function createEngagementDatabase({ seed = false, path, legacy = tr
     grant select on public."Projects", public."Blogs" to service_role;
   `);
   if (!legacy) await db.exec('drop table public.blog_comments');
-  const migration = await readFile(new URL('../../supabase/migrations/20261201224614_content_engagement.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../supabase/migrations/20261202022150_content_engagement.sql', import.meta.url), 'utf8');
   await db.exec(migration);
   if (seed) await db.query(`insert into public.content_comments(content_type, content_id, visitor_hash, request_id, author_name, body, status)
     values ('PROJECT', $1, repeat('0',64), gen_random_uuid(), 'Alex', 'The separation between publishing and indexing makes the recovery path really clear.', 'approved')`, [PROJECT]);

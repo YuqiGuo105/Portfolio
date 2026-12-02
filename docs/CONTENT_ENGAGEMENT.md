@@ -31,7 +31,7 @@ npm run build
 
 ## Release
 
-1. Review and apply `supabase/migrations/20261201224614_content_engagement.sql` once through the normal database migration process. Do not edit an already-applied migration. The legacy technical-comment INSERT path is closed after copying existing rows, so coordinate the frontend cutover; stale old tabs will receive an error instead of silently writing to the retired table. Existing Life permissions are unchanged.
+1. Review and apply `supabase/migrations/20261202022150_content_engagement.sql` once through the normal database migration process. This version is already applied to production; its filename matches the version assigned by the migration API, with SQL unchanged. Do not edit or rerun an already-applied migration. The legacy technical-comment INSERT path is closed after copying existing rows, so coordinate the frontend cutover; stale old tabs will receive an error instead of silently writing to the retired table. Existing Life permissions are unchanged.
 2. Configure server-only `CONTENT_ENGAGEMENT_SECRET` (at least 24 characters), or reuse the existing `ANALYTICS_INGEST_HMAC_KEY` / `ANALYTICS_HMAC_SALT`. Never put the key in a NEXT_PUBLIC variable. Existing Supabase server credentials and Redis remain in use: Redis resolves `CONTENT_ENGAGEMENT_REDIS_URL`, then `DISCOVERY_REDIS_URL`, `VALKEY_URL`, `REDIS_URL`. Missing write storage/key fails closed.
 3. Deploy the frontend/API, then verify guest choices survive refresh, pending comments are invisible publicly, owner approval makes them visible, and private/draft projects return 404.
 
