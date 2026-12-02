@@ -64,6 +64,14 @@ test('shared abuse limits span callers, reset next minute and fail closed for wr
   await assert.rejects(broken('visitor', 'comment'), /Offline/);
   await assert.rejects(broken('visitor', 'reaction'), /Offline/);
 });
+test('migration also works without a legacy comments table, matching production', { skip: !process.env.PGLITE_MODULE }, async () => {
+  const { db, store } = await createEngagementDatabase({ legacy: false });
+  try {
+    assert.equal(await store.exists({ type: 'BLOG', id: BLOG }), true);
+    assert.deepEqual(await store.comments({ type: 'BLOG', id: BLOG }), { comments: [], nextCursor: null });
+    assert.deepEqual(await store.reviewList('pending'), { comments: [], nextCursor: null });
+  } finally { await db.close(); }
+});
 test('PostgreSQL + handlers: durable reactions, moderation, retries, pagination and permissions', { skip: !process.env.PGLITE_MODULE }, async () => {
   const { db, store } = await createEngagementDatabase();
   try {

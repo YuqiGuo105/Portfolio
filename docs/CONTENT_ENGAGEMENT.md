@@ -36,3 +36,9 @@ npm run build
 3. Deploy the frontend/API, then verify guest choices survive refresh, pending comments are invisible publicly, owner approval makes them visible, and private/draft projects return 404.
 
 The database access model follows [Supabase RLS guidance](https://supabase.com/docs/guides/database/postgres/row-level-security) and [function privilege guidance](https://supabase.com/docs/guides/database/functions). The implementation does not change existing content publication, emails, media or analytics semantics.
+
+## Acceptance coverage
+
+- Automated tests execute the migration and API handlers on PostgreSQL (PGlite), with and without a legacy comments table. Coverage includes idempotency, four reaction types, independent visitors, private drafts, moderation conflicts, hiding approved comments, pagination, role grants, SQL function privileges, forged cookies, CSRF, rate limits and storage failure.
+- Built-in browser checks use the isolated local server: desktop at 1440px, mobile at 390px and 320px, light/dark themes, four reaction selections, cancellation, refresh persistence, comment submission, pending visibility and approval. Reaction targets are 44px high and the page has no horizontal overflow at the tested mobile widths.
+- Production acceptance must be recorded separately from these local checks. Do not create public test comments on real articles; use rollback-only database checks or disposable content for write validation.

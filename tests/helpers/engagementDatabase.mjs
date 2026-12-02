@@ -3,7 +3,7 @@ import { engagementStore } from '../../src/lib/contentEngagement.mjs';
 
 export const PROJECT = '8edf9020-39b6-4db4-83b3-43c459bef1cf';
 export const BLOG = 'df9bed8e-163b-41bb-82be-7f970eb7875d';
-export async function createEngagementDatabase({ seed = false, path } = {}) {
+export async function createEngagementDatabase({ seed = false, path, legacy = true } = {}) {
   if (!process.env.PGLITE_MODULE) throw Error('Set PGLITE_MODULE to the installed PGlite entrypoint.');
   const { PGlite } = await import(process.env.PGLITE_MODULE);
   const db = new PGlite(path);
@@ -17,6 +17,7 @@ export async function createEngagementDatabase({ seed = false, path } = {}) {
     insert into public.blog_comments values (1, '${BLOG}', 'technical', 'Previous reader', 'private@example.invalid', 'A comment from before the redesign.', true, '2026-11-01T10:00:00Z');
     grant select on public."Projects", public."Blogs" to service_role;
   `);
+  if (!legacy) await db.exec('drop table public.blog_comments');
   const migration = await readFile(new URL('../../supabase/migrations/20261201224614_content_engagement.sql', import.meta.url), 'utf8');
   await db.exec(migration);
   if (seed) await db.query(`insert into public.content_comments(content_type, content_id, visitor_hash, request_id, author_name, body, status)
