@@ -15,6 +15,8 @@ import { keepPreviewMail, localHost, previewOutbox, talkPreviewEnabled } from '.
 import { createRoleSource } from '../currentRole.mjs';
 import { loadExperiences, publicServerClient } from '../publicContent.mjs';
 import { createReferralAvailability } from './availability.mjs';
+import { memoryForwardQueue, supabaseForwardQueue } from './forwardQueue.mjs';
+import { createReferralForwarder } from './forwarder.mjs';
 
 // The local preview has no database by default. TALK_COMPANY stands in for the work history there:
 // a company name, or "none" to see the page as it is between jobs.
@@ -28,7 +30,7 @@ function previewHistory(env) {
 // Pages that state the employer or the referral company; regenerated at once when either changes.
 const PAGES = ['/', '/talk', '/referral'];
 
-const KEY = Symbol.for('portfolio.referral.runtime.v3');
+const KEY = Symbol.for('portfolio.referral.runtime.work-email.v1');
 export function referralRuntime() {
   if (globalThis[KEY]) return globalThis[KEY];
   const preview = talkPreviewEnabled();
@@ -55,17 +57,23 @@ export function referralRuntime() {
   const passMailer = preview ? { enabled: () => true, send: async mail => keep(mail) } : { enabled: () => Boolean(noReplyMailbox()), send: sendNoReplyMail };
   const limiter = preview ? (key, scope, options) => (['referral-kick', 'referral-ai'].includes(scope) ? isRateLimited(key, scope, options) : false) : isRateLimited;
   const verifyToken = preview ? { verifyToken: async () => {} } : {};
-  const worker = createReferralWorker({ store, storage, screener, sendMail, passMailer, isRateLimited: limiter });
+  const forwardQueue = preview ? memoryForwardQueue({ exists: id => store.get(id).then(Boolean) }) : supabaseForwardQueue(supabaseServer);
+  const forwardMailer = preview
+    ? { enabled: () => true, send: async mail => keepPreviewMail({ kind: 'referral-forward', subject: mail.subject, to: mail.to, replyTo: mail.replyTo,
+      text: mail.text, attachments: mail.attachments.map(item => ({ filename: item.filename, bytes: item.content.length })) }) }
+    : { enabled: () => Boolean(noReplyMailbox()), retryAmbiguous: noReplyMailbox()?.kind === 'resend', send: sendNoReplyMail };
+  const forwarder = createReferralForwarder({ store, storage, queue: forwardQueue, mailer: forwardMailer, isRateLimited: limiter });
+  const worker = createReferralWorker({ store, storage, screener, sendMail, passMailer, forwarder, isRateLimited: limiter });
   const kick = createWorkerKick({ isRateLimited: limiter });
   globalThis[KEY] = {
     preview, store, storage, screener, worker, outbox: previewOutbox(), roles, availability, history, indexed: [],
     submit: createReferralHandler({ isRateLimited: limiter, store, storage, availability, ...verifyToken }),
     complete: createReferralCompleteHandler({ isRateLimited: limiter, store, storage, kick }),
     status: createReferralStatusHandler({ isRateLimited: limiter, store }),
-    admin: createReferralAdminHandler({ authorize: requireAdmin, store, storage, availability, refresh, kick }),
+    admin: createReferralAdminHandler({ authorize: requireAdmin, store, storage, availability, forwarder, refresh, kick }),
     work: createReferralWorkerHandler({ worker }),
     // Same list and actions as the admin page, for the local preview page only.
-    previewAdmin: createReferralAdminHandler({ store, storage, availability, refresh, kick, authorize: async (req, res) => {
+    previewAdmin: createReferralAdminHandler({ store, storage, availability, forwarder, refresh, kick, authorize: async (req, res) => {
       if (preview && localHost(req)) return { userId: 'local-preview' };
       res.status(404).json({ error: 'not_found' }); return null;
     } }),

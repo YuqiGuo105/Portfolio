@@ -5,6 +5,7 @@ import { currentScreening, EVIDENCE_PATHS, linkedInProfile, screeningLabel, scre
 import { sameCompany } from "../../lib/currentRole.mjs";
 import { storedRoles } from "../../lib/referral/roles.mjs";
 import styles from "./ReferralInbox.module.css";
+import ReferralForwardEmail from "./ReferralForwardEmail";
 
 const STATUS_LABELS = { new: "New", reviewing: "Reviewing", referred: "Referred", declined: "Declined", archived: "Archived" };
 const FLAG_LABELS = { spam: "Looks like spam", injection: "Tried to steer the AI", off_topic: "Off topic", incomplete: "Missing details" };
@@ -80,7 +81,7 @@ function EvidenceScore({ request, busy, onBadge }) {
   );
 }
 
-function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescreen, onBadge }) {
+function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescreen, onBadge, onEmailDraft, onSendEmail, currentCompany }) {
   const note = request.screening || {};
   const roles = storedRoles(request);
   const [ownerNote, setOwnerNote] = useState(request.owner_note || "");
@@ -103,6 +104,7 @@ function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescree
   const fileNote = pending(request) ? "being checked" : request.state === "file_rejected" ? "refused and deleted" : request.resume_path ? "" : "deleted";
   return (
     <div className={styles.detail}>
+      <ReferralForwardEmail request={request} currentCompany={currentCompany} onDownload={onEmailDraft} onSend={onSendEmail} disabled={busy} />
       <div>
         <div className={styles.block}>
           <h4 className={styles.blockTitle}>
@@ -321,6 +323,8 @@ export default function ReferralInbox({ api, onState }) {
             </button>
             {open === request.id && (
               <Detail key={request.id} request={request} busy={busy === request.id}
+                currentCompany={offer?.company} onEmailDraft={(draft) => api.emailDraft(request.id, draft)}
+                onSendEmail={(draft) => api.sendEmail(request.id, draft)}
                 onStatus={(status) => change(request.id, { action: "status", status })}
                 onNote={(note) => change(request.id, { action: "note", note })}
                 onResume={() => download(request.id)}

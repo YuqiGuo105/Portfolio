@@ -160,15 +160,25 @@ export async function sendNoReplyMail(mail, { env = process.env, fetchImpl = fet
   if (!box || !to) throw new Error('The no-reply mailbox is not configured');
   if (box.kind === 'resend') {
     const response = await fetchImpl('https://api.resend.com/emails', { method: 'POST', signal: AbortSignal.timeout(15000),
-      headers: { Authorization: `Bearer ${box.key}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${box.key}`, 'Content-Type': 'application/json', ...(mail.idempotencyKey ? { 'Idempotency-Key': mail.idempotencyKey } : {}) },
       body: JSON.stringify({ from: box.from, to: [to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}),
-        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}) }) });
-    if (!response.ok) throw new Error(`The sending service answered ${response.status}`);
+        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
+        ...(mail.attachments?.length ? { attachments: mail.attachments.map(item => ({ filename: item.filename, content: item.content.toString('base64') })) } : {}) }) });
+    if (!response.ok) {
+      const error = new Error(`The sending service answered ${response.status}`);
+      error.retryable = response.status === 429 || response.status >= 500;
+      throw error;
+    }
     return;
   }
   const { default: nodemailer } = await import('nodemailer');
   const transporter = nodemailer.createTransport(box.url, { connectionTimeout: 10000, socketTimeout: 20000 });
-  await transporter.sendMail({ ...mail, from: box.from, to });
+  const { idempotencyKey, ...message } = mail;
+  try { await transporter.sendMail({ ...message, from: box.from, to, disableFileAccess: true, disableUrlAccess: true }); }
+  catch (error) {
+    if (idempotencyKey) error.retryable = false; // Generic SMTP cannot safely deduplicate ambiguous failures.
+    throw error;
+  }
 }
 
 // The owner's digest. It leaves from the no-reply mailbox when there is one, otherwise from the

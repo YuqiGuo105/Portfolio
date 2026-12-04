@@ -3,7 +3,7 @@
 import { referralRuntime } from '../../../src/lib/referral/runtime.mjs';
 import { localHost, talkPreviewEnabled } from '../../../src/lib/talkPreview.mjs';
 
-export const config = { api: { bodyParser: { sizeLimit: '8kb' } } };
+export const config = { api: { bodyParser: { sizeLimit: '96kb' } } };
 
 export default async function handler(req, res) {
   if (!talkPreviewEnabled() || !localHost(req)) return res.status(404).json({ error: 'not_found' });

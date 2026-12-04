@@ -22,7 +22,7 @@ const REFUSED = {
 
 // `passMailer` is the no-reply mailbox: { enabled(), send(mail) }. Without it a request that passes is
 // announced in the owner's digest like any other, and the applicant gets no email.
-export function createReferralWorker({ store, storage, screener, sendMail, isRateLimited, passMailer = null, env = process.env, now = Date.now,
+export function createReferralWorker({ store, storage, screener, sendMail, isRateLimited, passMailer = null, forwarder = null, env = process.env, now = Date.now,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = entry => console.info(JSON.stringify(entry)) }) {
   const number = (name, fallback) => (Number.isFinite(Number(env[name])) && env[name] !== '' && env[name] !== undefined ? Number(env[name]) : fallback);
 
@@ -79,6 +79,11 @@ export function createReferralWorker({ store, storage, screener, sendMail, isRat
     async run({ budgetMs = 40000, batch = 4, housekeeping = false, lingerMs = 0, pollMs = 2000 } = {}) {
       const started = now();
       const summary = { claimed: 0, screened: 0, declined: 0, rejected: 0, failed: 0, notified: 0, announced: 0, turnedDown: 0, filesDeleted: 0, purged: 0, waiting: 0 };
+      const forward = async () => {
+        if (!forwarder) return;
+        try { summary.forwarded = (summary.forwarded || 0) + await forwarder.drain({ budgetMs: Math.max(0, budgetMs - (now() - started)) }); }
+        catch { log({ event: 'referral_forward', outcome: 'queue_unavailable' }); }
+      };
       // One digest for everything that became ready. A few an hour at most, however many requests arrive.
       const notify = async () => {
         const ready = await store.claimDigest(number('REFERRAL_DIGESTS_PER_HOUR', 6), 50).catch(() => []);
@@ -120,7 +125,7 @@ export function createReferralWorker({ store, storage, screener, sendMail, isRat
         const rows = await store.claimScreenings(batch, number('REFERRAL_LEASE_SECONDS', 120));
         if (!rows.length) {
           // The queue has just emptied: tell the owner now rather than after lingering.
-          if (idleSince === null) { idleSince = now(); await notify(); await announce(); }
+          if (idleSince === null) { idleSince = now(); await forward(); await notify(); await announce(); }
           if (now() - idleSince >= lingerMs) break;
           await sleep(pollMs);
           continue;
@@ -143,6 +148,7 @@ export function createReferralWorker({ store, storage, screener, sendMail, isRat
       }
       await notify();
       await announce();
+      await forward();
       summary.waiting = await store.queueDepth().catch(() => 0);
 
       if (housekeeping) {

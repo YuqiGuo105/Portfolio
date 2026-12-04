@@ -1,6 +1,7 @@
 /* Referral requests review list. Self-contained so it reads the same inside the admin shell and
    on the local preview page; .inbox.inbox outranks the public template's bare-element rules. */
 .inbox {
+  min-width: 0;
   --ink: #17212b;
   --muted: #66717d;
   --line: #e3e7eb;
@@ -43,7 +44,7 @@
   transition: none;
 }
 
-.inbox.inbox :is(button, a, textarea, select):focus-visible {
+.inbox.inbox :is(button, a, input, textarea, select):focus-visible {
   outline: 2px solid #23a18e !important;
   outline-offset: 2px;
 }
@@ -200,6 +201,8 @@
   gap: 20px 28px;
   padding: 4px 16px 20px;
 }
+
+.detail > div { min-width: 0; overflow-wrap: anywhere; }
 
 .block + .block {
   margin-top: 18px;
@@ -414,3 +417,31 @@
 .evidencePath p, .evidencePath li { overflow-wrap: anywhere; }
 .evidencePath label { display: block; margin-top: 12px; }
 .evidencePath summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+.forward { grid-column: 1 / -1; min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.forwardHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.inbox.inbox .forwardTitle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
+.inbox.inbox .forwardMeta { margin-top: 7px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.forwardComposer { display: grid; gap: 14px; margin-top: 20px; }
+.forwardRecipient { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+.forwardRecipient > label { flex: 1 1 260px; }
+.forwardAddressActions { display: flex; gap: 8px; }
+.inbox.inbox .forwardField { display: grid; min-width: 0; gap: 6px; font-size: 12px; font-weight: 600; }
+.inbox.inbox .forwardField :is(input, textarea) {
+  box-sizing: border-box; width: 100%; min-width: 0; height: auto; margin: 0; padding: 10px 12px;
+  border: 1px solid #cfd6db; border-radius: 6px; background: #fff; color: var(--ink);
+  font: 400 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0;
+}
+.inbox.inbox .forwardField textarea { min-height: 300px; resize: vertical; }
+.inbox.inbox .forwardAttachment { display: flex; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.inbox.inbox .forwardAttachment input { appearance: auto; width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--accent); }
+.inbox.inbox .forwardAttachment svg { flex-shrink: 0; }
+.inbox.inbox .forwardPrimary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.inbox.inbox .forwardPrimary:hover { background: #115e59; color: #fff; }
+.inbox.inbox .forwardWarning { padding: 10px 12px; border-left: 3px solid #b7791f; background: #fff7df; color: #745213; font-size: 12px; }
+.inbox.inbox .forwardError { color: #a73931; font-size: 13px; }
+@media (max-width: 600px) {
+  .forwardHeader { flex-wrap: wrap; }
+  .inbox.inbox .forward .action { min-height: 42px; white-space: normal; line-height: 1.3; text-align: center; }
+  .inbox.inbox .forwardField :is(input, textarea) { font-size: 16px; }
+}

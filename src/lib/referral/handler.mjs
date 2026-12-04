@@ -16,6 +16,8 @@ import { resumePath } from './storage.mjs';
 import { currentScreening, gradeEvidence, linkedInProfile, screeningOutcome, storedChecks } from './rubric.mjs';
 import { publicStatus, readStatusToken, statusToken } from './status.mjs';
 import { referralRow, validStatus } from './store.mjs';
+import { forwardDraftError } from './forwardDraft.mjs';
+import { referralEmailFile } from './forwardEmail.mjs';
 
 export const REFERRAL_ACTION = 'referral_submit';
 // The shortest gap between two worker runs started by submissions.
@@ -191,7 +193,7 @@ export function createReferralStatusHandler({ isRateLimited, store, env = proces
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The owner's review list. `authorize` resolves to a user, or answers the request itself and resolves to null.
-export function createReferralAdminHandler({ authorize, store, storage, availability, refresh = async () => {}, kick = async () => {}, env = process.env }) {
+export function createReferralAdminHandler({ authorize, store, storage, availability, forwarder = null, refresh = async () => {}, kick = async () => {}, env = process.env }) {
   // What the applicant sees: the owner can open the same page from the review list.
   const withLink = row => (row ? { ...row, status_token: statusToken(row.id, env) } : row);
   const offer = async () => {
@@ -205,10 +207,11 @@ export function createReferralAdminHandler({ authorize, store, storage, availabi
     try {
       if (req.method === 'GET') {
         const status = validStatus(req.query?.status) ? req.query.status : undefined;
-        const requests = await store.list(status);
+        let requests = await store.list(status);
         if (requests === null) return res.status(200).json({ enabled: false, requests: [], offer: await offer() });
         // Opening the list is a good moment to finish anything still waiting to be screened.
-        if (requests.some(row => row.state === 'queued')) await kick(req).catch(() => {});
+        if (forwarder) requests = await forwarder.decorate(requests);
+        if (requests.some(row => row.state === 'queued' || ['queued', 'sending'].includes(row.work_email?.state))) await kick(req).catch(() => {});
         return res.status(200).json({ enabled: true, requests: requests.map(withLink), offer: await offer() });
       }
       if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).json({ error: 'method_not_allowed' }); }
@@ -221,6 +224,29 @@ export function createReferralAdminHandler({ authorize, store, storage, availabi
         return res.status(200).json({ offer: await offer() });
       }
       if (!UUID.test(String(id || ''))) return res.status(400).json({ error: 'invalid_request', message: 'A request id is required.' });
+      if (action === 'email_send') {
+        const invalid = forwardDraftError(req.body.draft);
+        if (invalid) return res.status(400).json({ error: 'invalid_draft', message: invalid });
+        if (!forwarder) return res.status(503).json({ error: 'forward_unavailable', message: 'Work-email sending is not configured. Nothing was sent.' });
+        try {
+          const receipt = await forwarder.enqueue(id, req.body.draft, String(user.userId || user.id || ''));
+          if (['queued', 'sending'].includes(receipt.state)) await kick(req).catch(() => {});
+          return res.status(receipt.state === 'accepted' ? 200 : 202).json(receipt);
+        } catch (error) {
+          if (['forward_unavailable', 'email_draft_unavailable'].includes(error.code)) return res.status(error.status).json({ error: error.code, message: error.message });
+          throw error;
+        }
+      }
+      if (action === 'email_draft') {
+        const invalid = forwardDraftError(req.body.draft);
+        if (invalid) return res.status(400).json({ error: 'invalid_draft', message: invalid });
+        const row = await store.get(id);
+        try { return res.status(200).json(await referralEmailFile(row, req.body.draft, storage)); }
+        catch (error) {
+          if (error.code === 'email_draft_unavailable') return res.status(error.status).json({ error: error.code, message: error.message });
+          throw error;
+        }
+      }
       if (action === 'linkedin_badge') {
         const { confirmed, reviewNote, expectedUpdatedAt } = req.body;
         if (typeof confirmed !== 'boolean' || typeof reviewNote !== 'string' || reviewNote.trim().length < 10 || reviewNote.length > 600
@@ -267,7 +293,7 @@ export function createReferralAdminHandler({ authorize, store, storage, availabi
       }
       let updated = await store.update(id, patch);
       if (!updated) return res.status(404).json({ error: 'not_found', message: 'That request no longer exists.' });
-      // Closing a request deletes its résumé file straight away.
+      // Closing a request deletes its resume file straight away.
       if (action === 'status' && CLOSED_STATUSES.includes(status) && updated.resume_path) {
         await storage.remove([updated.resume_path]);
         updated = await store.update(id, { resume_path: null });

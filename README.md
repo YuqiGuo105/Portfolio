@@ -10,6 +10,8 @@ A modern Next.js portfolio application for showcasing projects, blogs, CV, visit
 
 **Production:** https://www.yuqi.site
 
+**Admin referral workflow:** [Direct forwarding to a configurable work email, with private resume attachments](docs/referral-forward-email.md).
+
 <p align="center">
   <a href="https://www.yuqi.site">
     <img src="docs/readme-assets/homepage-hero.jpg" alt="The yuqi.site homepage: name, role and the hero portrait" width="100%" />
