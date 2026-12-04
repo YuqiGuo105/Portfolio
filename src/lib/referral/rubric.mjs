@@ -1,7 +1,8 @@
 // One strong path is enough; weak paths never add up to a pass.
 import { httpsUrl } from './fields.mjs';
 
-export const SCREENING_POLICY = 'evidence-v2';
+export const SCREENING_POLICY = 'evidence-v3';
+export const SUPPORT_AXES = Object.freeze(['ownership', 'depth', 'impact']);
 // What the server's own lookups found for a path's references (publicEvidence.mjs).
 export const CHECKS = Object.freeze(['verified', 'contradicted', 'unavailable', 'unchecked']);
 // A path whose cited references turned out not to exist, or not to be merged or rated, stays in the "superficial" band.
@@ -31,16 +32,24 @@ export function gradeEvidence(assessment, { profileUrl = '', badge = null, block
       || typeof item.meetsBar !== 'boolean' || !text(item.reason, 360)
       || !Array.isArray(item.evidence) || !Array.isArray(item.links)) throw new Error('Invalid evidence assessment');
     const evidence = item.evidence.map(value => text(value, 280)).filter(Boolean).slice(0, 3);
+    // The model must cite its quotations for each dimension, not just label a path "strong".
+    const support = Object.fromEntries(SUPPORT_AXES.map(axis => [axis, [...new Set(
+      (Array.isArray(item.support?.[axis]) ? item.support[axis] : [])
+        .filter(index => Number.isInteger(index) && index >= 0 && index < Math.min(item.evidence.length, 3))
+        .map(index => evidence.indexOf(text(item.evidence[index], 280))).filter(index => index >= 0),
+    )]]));
+    const scoreCap = !support.ownership.length ? 39 : !support.depth.length ? 54 : !support.impact.length ? 59 : 100;
+    const calibratedScore = Math.min(item.score, scoreCap);
     const links = [...new Set(item.links.map(value => httpsUrl(value, 500)).filter(Boolean))].slice(0, 3);
     const found = id !== 'employer' && CHECKS.includes(verification?.[id]) ? verification[id] : 'unchecked';
     // Employment is read from the résumé itself: a LinkedIn profile is noted for the owner when there is one, but its absence takes nothing away.
     const hasReference = id === 'employer' ? true
       : found === 'verified' || (id === 'contests' ? links.some(link => /(^|\.)leetcode\.(com|cn)$/.test(new URL(link).hostname)) : links.length > 0);
-    const supported = item.meetsBar && item.score >= PASS_SCORE && evidence.length > 0 && hasReference && found !== 'contradicted';
+    const supported = item.meetsBar && calibratedScore >= PASS_SCORE && evidence.length > 0 && hasReference && found !== 'contradicted';
     // This argument is supplied by the authenticated owner action, never by the model or applicant.
     const badgeVerified = badge?.confirmed === true && Boolean(badge.checkedBy) && Boolean(badge.checkedAt)
       && badge.profileUrl === linkedInProfile(profileUrl);
-    criteria[id] = { score: item.score, meetsBar: item.meetsBar, reason: text(item.reason, 360), evidence, links,
+    criteria[id] = { score: calibratedScore, scoreCap, support, meetsBar: item.meetsBar, reason: text(item.reason, 360), evidence, links,
       check: id === 'employer' ? (badgeVerified ? 'verified' : 'unchecked') : found,
       // The employer path stands on the résumé plus a LinkedIn member profile to check it against. The
       // owner's badge check is recorded when he makes it, but a request no longer waits for it.
@@ -53,7 +62,7 @@ export function gradeEvidence(assessment, { profileUrl = '', badge = null, block
     ? Math.min(item.score, item.eligible ? 100 : item.check === 'contradicted' ? CONTRADICTED_CAP : PASS_SCORE - 1) : 0));
   const passed = qualifiedPaths.length > 0 && score >= PASS_SCORE;
   const pendingBadge = criteria.employer.pendingBadge && !passed;
-  return { rubric: SCREENING_POLICY, score, fit: score, passed, qualifiedPaths, criteria,
+  return { rubric: SCREENING_POLICY, humanReviewRequired: true, score, fit: score, passed, qualifiedPaths, criteria,
     linkedinBadge: badge || null,
     recommendation: passed ? score >= 80 ? 'strong' : 'promising' : blocked || pendingBadge ? 'unclear' : 'weak' };
 }
@@ -70,25 +79,17 @@ export function autoDeclineBelow(env = {}) {
   return Number.isInteger(number) && number >= 0 ? Math.min(number, PASS_SCORE) : PASS_SCORE;
 }
 
-// 'passed'        one path qualifies: the applicant is told, and the owner is asked to refer
-// 'auto_declined' a model scored it under the bar and nothing is left for a person to check
-// 'review'        everything else waits for the owner: no model note, an unconfirmed LinkedIn badge,
-//                 a résumé that disagrees with the introduction, or a lookup that could not be made
-export function screeningOutcome(note, env = {}) {
-  if (note?.source !== 'ai' || !currentScreening(note) || !Number.isInteger(note.score)) return 'review';
-  if (note.passed === true) return 'passed';
-  // A path the model found strong but that only lacks a link to check is a person's call, never an automatic decline.
-  const waiting = note.criteria?.employer?.pendingBadge || note.consistency === 'conflicts'
-    || (!note.flags?.some(flag => flag !== 'incomplete')
-      && Object.values(note.criteria || {}).some(item => item.meetsBar && item.score >= PASS_SCORE && item.check !== 'contradicted'));
-  return !waiting && note.score < autoDeclineBelow(env) ? 'auto_declined' : 'review';
+// Scores support the owner's review. A model score must not select/reject an applicant or send
+// an outcome email. Existing stored outcomes are not rewritten by this policy change.
+export function screeningOutcome() {
+  return 'review';
 }
 
 export const currentScreening = note => note?.rubric === SCREENING_POLICY;
 export function screeningLabel(note) {
   if (note?.source !== 'ai') return 'Not AI-screened';
   if (!currentScreening(note)) return 'Previous scoring policy - screen again';
-  const state = note.passed ? 'Pass' : note.criteria?.employer?.pendingBadge ? 'LinkedIn not confirmed' : note.auto?.declined ? 'Auto-declined' : 'Below threshold';
+  const state = note.passed ? 'Evidence meets bar' : note.criteria?.employer?.pendingBadge ? 'LinkedIn not confirmed' : 'Below evidence bar';
   return `${state} · ${note.score}/100`;
 }
 

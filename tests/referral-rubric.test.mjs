@@ -6,7 +6,7 @@ import { AI_NOTE } from './referral-fixtures.mjs';
 const profileUrl = 'https://www.linkedin.com/in/alex-example';
 const assessment = changes => ({ ...structuredClone(AI_NOTE.assessment), ...changes });
 const none = () => ({ score: 0, meetsBar: false, reason: 'No evidence.', evidence: [], links: [] });
-const strong = score => ({ score, meetsBar: true, reason: 'Substantive professional evidence.', evidence: ['Resume p.1: specific work and results.'], links: ['https://github.com/example/project'] });
+const strong = score => ({ score, meetsBar: true, reason: 'Substantive professional evidence.', evidence: ['Resume p.1: specific work and results.'], links: ['https://github.com/example/project'], support: { ownership: [0], depth: [0], impact: [0] } });
 
 test('59 does not pass and 60 does, without adding other paths', () => {
   for (const score of [59, 60, 80, 100]) {
@@ -56,6 +56,31 @@ test('old job-fit scores are never relabelled as passing the new policy', () => 
   const legacy = { source: 'ai', fit: 100, recommendation: 'strong' };
   assert.equal(screeningRank(legacy), -1);
   assert.equal(screeningLabel(legacy), 'Previous scoring policy - screen again');
-  assert.equal(screeningLabel({ source: 'ai', ...gradeEvidence(assessment()) }), 'Pass · 82/100');
+  assert.equal(screeningLabel({ source: 'ai', ...gradeEvidence(assessment()) }), 'Evidence meets bar · 82/100');
   assert.equal(screeningLabel({ source: 'rules' }), 'Not AI-screened');
+  assert.equal(screeningRank({ source: 'ai', rubric: 'evidence-v2', score: 65, passed: true }), -1);
+});
+
+test('routine work cannot be promoted to a strong score by a generous model', () => {
+  const routine = { ...strong(85), support: { ownership: [0], depth: [], impact: [] } };
+  const grade = gradeEvidence(assessment({ employer: routine, openSource: none() }));
+  assert.equal(grade.score, 54); assert.equal(grade.passed, false); assert.equal(grade.humanReviewRequired, true);
+  assert.equal(grade.criteria.employer.scoreCap, 54);
+  const goodScore = gradeEvidence(assessment({ employer: { ...routine, score: 50 }, openSource: none() }));
+  assert.equal(goodScore.score, 50, 'the cap is not a replacement or a target score');
+  assert.equal(gradeEvidence(assessment({ employer: { ...routine, support: { ownership: [0], depth: [0], impact: [] } }, openSource: none() })).score, 59);
+  assert.equal(gradeEvidence(assessment({ employer: { ...routine, support: {} }, openSource: none() })).score, 39);
+});
+
+test('unsupported citation indices cannot unlock a high band; public metadata cannot replace depth', () => {
+  for (const indices of [[-1], [3], [1.5], ['0'], [true], [null], [99]]) {
+    const item = { ...strong(95), support: { ownership: [0], depth: indices, impact: [0] } };
+    const grade = gradeEvidence(assessment({ openSource: item }), { verification: { openSource: 'verified' } });
+    assert.equal(grade.score, 54); assert.equal(grade.passed, false);
+  }
+  const emptyQuote = { ...strong(95), evidence: ['', 'Specific contribution.'], support: { ownership: [1], depth: [0], impact: [1] } };
+  const grade = gradeEvidence(assessment({ openSource: emptyQuote }));
+  assert.equal(grade.score, 54); assert.deepEqual(grade.criteria.openSource.support.ownership, [0]);
+  const regraded = gradeEvidence(grade.criteria);
+  assert.equal(regraded.score, 54, 'owner badge regrading retains the evidence cap');
 });

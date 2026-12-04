@@ -52,8 +52,8 @@ export function referralDigestMail(rows, { adminUrl = 'https://www.yuqi.site/adm
   const single = sorted.length === 1 ? sorted[0] : null;
   const subject = single
     ? `Referral request: ${single.additional_roles?.length ? `${single.additional_roles.length + 1} roles` : single.role_title} · ${single.name} (${signalOf(single)})`
-    : `${sorted.length} new referral requests${passed ? ` (${passed} passed initial screening)` : ''}`;
-  const caveat = '60/100 requires at least one strong evidence path. AI assesses submitted material; GitHub and LeetCode links are checked against those services, other claims are not independently verified. The owner records official LinkedIn badge checks separately. Requests under the bar are declined automatically and are not listed here. This is not a referral decision.';
+    : `${sorted.length} new referral requests${passed ? ` (${passed} meet the evidence bar)` : ''}`;
+  const caveat = '60/100 requires ownership, technical depth and attributable results in at least one evidence path. AI assesses submitted material; GitHub and LeetCode metadata checks do not prove engineering depth or account ownership. All scores require human review. A score alone does not select or decline an applicant, or send an outcome email.';
   const more = waiting > 0 ? `${waiting} more ${waiting === 1 ? 'is' : 'are'} still being screened.` : '';
   const detailed = sorted.length <= 3;
 

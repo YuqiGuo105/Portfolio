@@ -46,12 +46,12 @@ test('a queued request is checked, screened, saved and announced in one digest',
   assert.match(row.resume_sha256, /^[0-9a-f]{64}$/); assert.ok(row.notified_at); assert.ok(row.resume_path);
   assert.equal(f.screened[0].bytes, pdf().length); assert.equal(f.screened[0].options.skipAi, null);
   const [mail] = f.mails;
-  assert.match(mail.subject, /^Referral request: Associate, Software Engineering · Alex Chen \(Pass · 82\/100\)$/);
+  assert.match(mail.subject, /^Referral request: Associate, Software Engineering · Alex Chen \(Evidence meets bar · 82\/100\)$/);
   assert.equal(mail.replyTo, 'alex@example.com');
   assert.equal('attachments' in mail, false, 'the résumé is opened from the review page, never attached');
   // The introduction reaches the owner exactly as the applicant wrote it.
   assert.ok(mail.text.includes(`Their introduction, in their own words:\n${INTRO}`));
-  assert.match(mail.text, /not a referral decision/);
+  assert.match(mail.text, /All scores require human review/);
   // Nothing left to do: a second run claims nothing and sends nothing.
   const again = await f.worker.run();
   assert.equal(again.claimed, 0); assert.equal(f.mails.length, 1);
@@ -158,10 +158,10 @@ test('a busy hour sends a handful of digests, not an email per request', async (
     await f.worker.run({ batch: 8 });
   }
   assert.equal(f.mails.length, 3);
-  assert.match(f.mails[1].subject, /^8 new referral requests \(8 passed initial screening\)$/);
+  assert.match(f.mails[1].subject, /^8 new referral requests \(8 meet the evidence bar\)$/);
   assert.equal('replyTo' in f.mails[1], false);
   assert.equal(f.mails[1].text.includes('Their introduction, in their own words'), false, 'a long digest is a list');
-  assert.match(f.mails[1].text, /- Applicant 1-0 — Associate, Software Engineering — Pass · 82\/100/);
+  assert.match(f.mails[1].text, /- Applicant 1-0 — Associate, Software Engineering — Evidence meets bar · 82\/100/);
   // The rest wait for the next hour's first digest rather than being dropped.
   f.advance(3600000);
   await f.worker.run();
@@ -235,7 +235,7 @@ test('the digest escapes everything and shows up to three requests in full', () 
     screening: { source: 'ai', recommendation: 'promising', fit: 61, summary: 'Thin but relevant.', strengths: ['One <i>good</i> project.'], concerns: [], followUps: [], flags: ['injection'] }, ...overrides });
   const mail = referralDigestMail([row(), row({ name: 'Sam', recommendation: 'strong', fit: 82, screening: aiNote }),
     row({ name: 'Rules Only', recommendation: 'unclear', fit: null, screening: { source: 'rules', summary: 'Completeness check only.' } })]);
-  assert.equal(/[\r\n]/.test(mail.subject), false); assert.equal(mail.subject, '3 new referral requests (1 passed initial screening)');
+  assert.equal(/[\r\n]/.test(mail.subject), false); assert.equal(mail.subject, '3 new referral requests (1 meet the evidence bar)');
   assert.equal(mail.html.includes('<script>'), false); assert.equal(mail.html.includes('<b>Chen</b>'), false); assert.match(mail.html, /Alex &lt;b&gt;Chen&lt;\/b&gt;/);
   // Strongest first; a request no model judged is labelled as such.
   assert.ok(mail.text.indexOf('Sam — ') < mail.text.indexOf('Alex <b>Chen</b> — ')); assert.match(mail.text, /Signal: Not AI-screened/);

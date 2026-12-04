@@ -270,7 +270,7 @@ export function createReferralAdminHandler({ authorize, store, storage, availabi
         if (!badge.checkedBy) return res.status(403).json({ error: 'unauthorized', message: 'An identified administrator is required.' });
         const screening = { ...row.screening, ...gradeEvidence(row.screening.criteria, { profileUrl, badge, verification: storedChecks(row.screening),
           blocked: row.screening.flags?.some(flag => flag !== 'incomplete') || row.screening.consistency === 'conflicts' }) };
-        // A confirmed badge can turn a waiting request into a pass: the worker then sends its two emails.
+        // A badge updates supporting evidence only; the calibrated score still waits for human review.
         const outcome = screeningOutcome(screening, { ...env, REFERRAL_AUTO_DECLINE_BELOW: '0' });
         const updated = await store.update(id, { screening, fit: screening.score, recommendation: screening.recommendation, outcome }, { expectedUpdatedAt, expectedState: 'ready' });
         if (!updated) return res.status(409).json({ error: 'stale_screening', message: 'The request changed. Refresh before recording the badge check.' });

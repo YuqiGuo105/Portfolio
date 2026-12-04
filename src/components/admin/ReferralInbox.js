@@ -48,7 +48,7 @@ function EvidenceScore({ request, busy, onBadge }) {
   const save = async (confirmed) => { if (await onBadge(confirmed, reviewNote)) setReviewNote(""); };
   return (
     <div className={styles.evidenceScore}>
-      <p className={styles.noteLabel}>Evidence score · {note.score}/100 · Pass mark 60</p>
+      <p className={styles.noteLabel}>Evidence score · {note.score}/100 · Evidence bar 60 · Human review required</p>
       <p className={styles.caveat}>One strong path is required. Scores are not added together. AI assesses submitted evidence, not job fit. GitHub and LeetCode links are looked up; they describe an account, not proof of whose it is.</p>
       {Object.entries(EVIDENCE_PATHS).map(([id, label]) => {
         const item = note.criteria[id];
@@ -57,6 +57,7 @@ function EvidenceScore({ request, busy, onBadge }) {
             {item.eligible ? "Meets gate" : item.pendingBadge ? "You did not confirm the profile" : "Not established"}
           </span><ChevronRight className={styles.evidenceChevron} size={15} aria-hidden="true" /></summary>
           <p>{item.reason}</p>
+          {item.scoreCap < 100 && <p className={styles.caveat}>Evidence cap: {item.scoreCap}/100. {!item.support?.ownership?.length ? "Individual ownership is not demonstrated." : !item.support?.depth?.length ? "A concrete technical decision or challenge is not demonstrated." : "An attributable outcome or validation is not demonstrated."}</p>}
           {id !== "employer" && item.check && item.check !== "unchecked" && <p className={styles.caveat}><strong>{CHECK_LABELS[item.check]}</strong></p>}
           {!!note.checkFacts?.[id]?.length && <ul>{note.checkFacts[id].map((text) => <li key={text}>{text}</li>)}</ul>}
           {!!item.evidence.length && <ul>{item.evidence.map((text) => <li key={text}>{text}</li>)}</ul>}
@@ -120,7 +121,7 @@ function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescree
               ? <p>This request is waiting to be screened. It usually takes under a minute; refresh to see the note.</p>
               : <>
                 {ai && currentScreening(note) && note.criteria && <EvidenceScore request={request} busy={busy} onBadge={onBadge} />}
-                {ai && !currentScreening(note) && <p className={styles.caveat}>This note used the previous job-fit policy. Screen again to apply the three evidence paths and the 60-point gate.</p>}
+                {ai && !currentScreening(note) && <p className={styles.caveat}>This note used an earlier scoring policy. Screen again to apply the calibrated evidence rubric; existing decisions are unchanged.</p>}
                 <p>{note.summary || "No note was recorded for this request."}</p>
                 {lists.map(([title, items]) => (
                   <div key={title}><p className={styles.noteLabel}>{title}</p><ul>{items.map((item) => <li key={item}>{item}</li>)}</ul></div>

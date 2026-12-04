@@ -19,7 +19,7 @@ import { AI_NOTE, form, openFor, pdf, request, response } from './referral-fixtu
 
 const env = { NODE_ENV: 'production', CRON_SECRET: 'cron-secret-for-tests' };
 const none = () => ({ score: 0, meetsBar: false, reason: 'No evidence.', evidence: [], links: [] });
-const strong = (score, links = ['https://github.com/alex/ledger']) => ({ score, meetsBar: true, reason: 'Substantive evidence.', evidence: ['Resume p.1: specific work.'], links });
+const strong = (score, links = ['https://github.com/alex/ledger']) => ({ score, meetsBar: true, reason: 'Substantive evidence.', evidence: ['Resume p.1: specific work.'], links, support: { ownership: [0], depth: [0], impact: [0] } });
 const weakNote = (extra = {}) => ({ ...AI_NOTE, assessment: { employer: none(), contests: none(), openSource: { ...strong(34), meetsBar: false } }, ...extra });
 
 // GitHub and LeetCode as a table of answers; every call is recorded.
@@ -132,23 +132,23 @@ test('the model is given the fetched facts and the note keeps them', async () =>
   assert.equal(payload.publicChecks.github.pullRequests[0].merged, true); assert.equal(payload.publicChecks.leetcode.rating, 2143);
   assert.match(sent.systemInstruction.parts[0].text, /publicChecks.*in preference to self-reported numbers/);
   assert.equal(note.passed, true); assert.equal(note.criteria.openSource.check, 'verified'); assert.ok(note.checkFacts.openSource.length >= 2);
-  assert.equal(note.rubric, 'evidence-v2');
+  assert.equal(note.rubric, 'evidence-v3');
 });
 
-test('outcome: a pass, an automatic decline under the bar, and everything a person must look at', () => {
+test('all calibrated evidence scores require human review, regardless of the former automatic threshold', () => {
   const grade = (value, options) => normalizeScreening(value, { resumeRead: true, profileUrl: 'https://www.linkedin.com/in/alex-example', ...options });
-  assert.equal(screeningOutcome(grade(AI_NOTE)), 'passed');
-  assert.equal(screeningOutcome(grade(weakNote())), 'auto_declined');
-  assert.equal(screeningOutcome(grade(weakNote({ flags: ['spam'] }))), 'auto_declined');
+  assert.equal(screeningOutcome(grade(AI_NOTE)), 'review');
+  assert.equal(screeningOutcome(grade(weakNote())), 'review');
+  assert.equal(screeningOutcome(grade(weakNote({ flags: ['spam'] }))), 'review');
   // Major-company experience on the résumé with a LinkedIn profile goes straight to the owner, also when the profile is only on the résumé.
   const bigCo = { ...AI_NOTE, assessment: { employer: strong(88, []), openSource: none(), contests: none() } };
-  assert.equal(screeningOutcome(grade(bigCo)), 'passed');
-  assert.equal(screeningOutcome(grade(bigCo, { profileUrl: '' })), 'passed', 'the résumé is enough; a LinkedIn link is optional');
+  assert.equal(screeningOutcome(grade(bigCo)), 'review');
+  assert.equal(screeningOutcome(grade(bigCo, { profileUrl: '' })), 'review', 'a LinkedIn link is optional, not a decision');
   // A path the model found strong but that has no link to check goes to the owner, never to an automatic decline.
   const noLink = grade({ ...AI_NOTE, assessment: { employer: none(), contests: none(), openSource: strong(85, []) } });
   assert.equal(noLink.passed, false); assert.equal(noLink.score, 59); assert.equal(screeningOutcome(noLink), 'review');
   const fromResume = grade(bigCo, { profileUrl: 'https://alex.example/portfolio', checks: { linkedin: 'https://www.linkedin.com/in/alex-chen' } });
-  assert.equal(screeningOutcome(fromResume), 'passed'); assert.equal(fromResume.linkedinProfile, 'https://www.linkedin.com/in/alex-chen');
+  assert.equal(screeningOutcome(fromResume), 'review'); assert.equal(fromResume.linkedinProfile, 'https://www.linkedin.com/in/alex-chen');
   // Waiting on the owner: a résumé that disagrees, a lookup that failed, no model at all.
   assert.equal(screeningOutcome(grade(weakNote({ consistency: 'conflicts' }))), 'review');
   assert.equal(screeningOutcome({ ...grade(weakNote()), criteria: { ...grade(weakNote()).criteria, contests: { score: 80, meetsBar: true, check: 'unavailable' } } }), 'review');
@@ -260,55 +260,45 @@ function workerFixture({ note, mailbox = true, limited = () => false, failOn = n
 const passing = () => normalizeScreening(AI_NOTE, { resumeRead: true });
 const failing = () => normalizeScreening(weakNote(), { resumeRead: true });
 
-test('a pass sends two emails at once from the no-reply mailbox: the owner is asked to refer, the applicant is told', async () => {
+test('strong calibrated evidence reaches the owner, without a selection email to the applicant', async () => {
   const f = workerFixture({ note: passing });
   const id = await f.add();
   const summary = await f.worker.run();
-  assert.deepEqual({ screened: summary.screened, announced: summary.announced, notified: summary.notified }, { screened: 1, announced: 1, notified: 0 });
-  assert.equal(f.digests.length, 0, 'a pass has its own emails and is not repeated in the digest');
-  const [owner, applicant] = f.sent;
-  assert.match(owner.subject, /^Please refer: Alex Chen · Associate, Software Engineering \(Pass · 82\/100\)$/);
+  assert.deepEqual({ screened: summary.screened, announced: summary.announced, notified: summary.notified }, { screened: 1, announced: 0, notified: 1 });
+  assert.equal(f.sent.length, 0);
+  const [owner] = f.digests;
+  assert.match(owner.subject, /Evidence meets bar/);
   assert.equal(owner.to, undefined, 'the owner copy goes to the configured inbox'); assert.equal(owner.replyTo, 'alex@example.com');
   assert.match(owner.text, /Their introduction, in their own words/);
-  assert.equal(applicant.to, 'alex@example.com'); assert.match(applicant.subject, /passed screening/);
-  assert.match(applicant.text, new RegExp(`https://www\\.yuqi\\.site/talk/status#${statusToken(id, env).replace('.', '\\.')}`));
-  // The status link is random text, so it is left out of the check.
-  const said = (applicant.text + applicant.html).replace(/talk\/status#\S+/g, '').replace(/R-[0-9A-F-]{12}/g, '');
-  assert.equal(/82|score|\/100|open-source|Strengths/i.test(said), false, 'the applicant never sees the score or the note');
   const row = await f.store.get(id);
-  assert.equal(row.outcome, 'passed'); assert.equal(row.status, 'new'); assert.ok(row.outcome_mail_at);
+  assert.equal(row.outcome, 'review'); assert.equal(row.status, 'new'); assert.equal(row.outcome_mail_at, null);
+  assert.equal(applicantStage(row), 'review');
   await f.worker.run();
-  assert.equal(f.sent.length, 2, 'the pair is sent once');
+  assert.equal(f.sent.length, 0); assert.equal(f.digests.length, 1);
 });
 
-test('under the bar is declined automatically and the applicant gets one email from the no-reply mailbox', async () => {
+test('low scores and flags do not automatically reject an applicant, mail them, or delete their resume', async () => {
   const f = workerFixture({ note: failing });
   const id = await f.add();
   const summary = await f.worker.run();
-  assert.deepEqual({ declined: summary.declined, announced: summary.announced, notified: summary.notified }, { declined: 1, announced: 0, notified: 0 });
+  assert.deepEqual({ declined: summary.declined, announced: summary.announced, notified: summary.notified }, { declined: 0, announced: 0, notified: 1 });
   const row = await f.store.get(id);
-  assert.deepEqual({ status: row.status, outcome: row.outcome, auto: row.screening.auto.declined, below: row.screening.auto.below }, { status: 'declined', outcome: 'auto_declined', auto: true, below: 60 });
-  assert.equal(f.digests.length, 0); assert.equal(f.sent.length, 1); assert.equal(summary.turnedDown, 1);
-  const [mail] = f.sent;
-  assert.equal(mail.to, 'alex@example.com'); assert.match(mail.text, /was not selected/); assert.match(mail.text, /talk\/status#/);
-  assert.equal(/34|score|\/100|open-source|under the bar/i.test((mail.text + mail.html).replace(/talk\/status#\S+/g, '').replace(/R-[0-9A-F-]{12}/g, '')), false, 'no score and no reason');
+  assert.deepEqual({ status: row.status, outcome: row.outcome, auto: row.screening.auto }, { status: 'new', outcome: 'review', auto: undefined });
+  assert.equal(f.digests.length, 1); assert.equal(f.sent.length, 0); assert.equal(summary.turnedDown, 0);
   await f.worker.run();
-  assert.equal(f.sent.length, 1, 'sent once');
-  assert.equal(applicantStage(row), 'not_selected');
-  // A request flagged as spam is declined without mail: its address may be someone else's.
+  assert.equal(f.sent.length, 0);
+  assert.equal(applicantStage(row), 'review');
   const spam = workerFixture({ note: () => normalizeScreening(weakNote({ flags: ['spam'] }), { resumeRead: true }) });
   const junk = await spam.add(); await spam.worker.run();
-  assert.equal((await spam.store.get(junk)).status, 'declined'); assert.equal(spam.sent.length, 0);
-  // Without the no-reply mailbox nobody is written to.
+  assert.equal((await spam.store.get(junk)).status, 'new'); assert.equal(spam.sent.length, 0);
   const plain = workerFixture({ note: failing, mailbox: false });
   await plain.add(); await plain.worker.run();
-  assert.equal(plain.sent.length + plain.digests.length, 0);
-  // The file follows the usual rule for a closed request.
+  assert.equal(plain.sent.length, 0); assert.equal(plain.digests.length, 1);
   await f.worker.run({ housekeeping: true });
-  assert.equal((await f.store.get(id)).resume_path, null);
+  assert.equal((await f.store.get(id)).resume_path, row.resume_path);
 });
 
-test('automatic decline can be switched off, never overrules the owner, and is undone when a re-screen passes', async () => {
+test('re-screening changes evidence only and preserves every explicit owner status', async () => {
   const off = workerFixture({ note: failing, workerEnv: { ...env, REFERRAL_AUTO_DECLINE_BELOW: '0' } });
   const kept = await off.add(); await off.worker.run();
   assert.equal((await off.store.get(kept)).status, 'new'); assert.equal(off.digests.length, 1, 'it reaches the owner in the digest instead');
@@ -316,36 +306,40 @@ test('automatic decline can be switched off, never overrules the owner, and is u
   let current = failing;
   const f = workerFixture({ note: () => current() });
   const id = await f.add(); await f.worker.run();
-  assert.equal((await f.store.get(id)).status, 'declined');
+  assert.equal((await f.store.get(id)).status, 'new');
   current = passing;
   await f.store.update(id, { state: 'queued', attempts: 0 }); await f.worker.run();
   const row = await f.store.get(id);
-  assert.deepEqual({ status: row.status, outcome: row.outcome, auto: row.screening.auto }, { status: 'new', outcome: 'passed', auto: undefined });
-  assert.equal(f.sent.length, 3, 'the earlier decline, then the pair for the pass');
+  assert.deepEqual({ status: row.status, outcome: row.outcome, auto: row.screening.auto }, { status: 'new', outcome: 'review', auto: undefined });
+  assert.equal(row.screening.score, 82); assert.equal(f.sent.length, 0);
   await f.store.update(id, { state: 'queued', attempts: 0 }); await f.worker.run();
-  assert.equal(f.sent.length, 3, 'the same outcome again is not mailed again');
+  assert.equal(f.sent.length, 0);
 
   // The owner already moved it to "reviewing": a low score changes nothing.
-  const g = workerFixture({ note: failing });
-  const mine = await g.add(); await g.store.update(mine, { status: 'reviewing' }); await g.worker.run();
-  assert.equal((await g.store.get(mine)).status, 'reviewing');
+  for (const status of ['reviewing', 'referred', 'declined', 'archived']) {
+    const g = workerFixture({ note: failing });
+    const mine = await g.add(); await g.store.update(mine, { status }); await g.worker.run();
+    assert.equal((await g.store.get(mine)).status, status); assert.equal(g.sent.length, 0);
+  }
 });
 
-test('pass emails: nothing half-sent is repeated, a daily cap holds them back, and without a mailbox the digest carries the pass', async () => {
+test('legacy queued outcome mail still has retry and duplicate protection', async () => {
+  const legacyPass = async (fixture, id) => fixture.store.update(id, { outcome: 'passed', outcome_mail_at: null });
   let down = true;
   const f = workerFixture({ note: passing, failOn: () => down });
   const id = await f.add(); await f.worker.run();
+  await legacyPass(f, id); await f.worker.run();
   assert.equal(f.sent.length, 0); assert.equal((await f.store.get(id)).outcome_mail_at, null, 'nothing went out, so it is tried again');
   down = false; await f.worker.run();
   assert.equal(f.sent.length, 2);
 
   // The owner was asked but the applicant's copy failed: the owner is not asked a second time.
   const g = workerFixture({ note: passing, failOn: mail => Boolean(mail.to) });
-  await g.add(); await g.worker.run(); await g.worker.run();
+  const gid = await g.add(); await g.worker.run(); await legacyPass(g, gid); await g.worker.run(); await g.worker.run();
   assert.equal(g.sent.length, 1); assert.match(g.sent[0].subject, /^Please refer/);
 
   const capped = workerFixture({ note: passing, limited: (key, scope) => scope === 'referral-pass-mail' });
-  await capped.add(); await capped.worker.run();
+  const cid = await capped.add(); await capped.worker.run(); await legacyPass(capped, cid); await capped.worker.run();
   assert.equal(capped.sent.length, 0);
 
   const plain = workerFixture({ note: passing, mailbox: false });
@@ -397,7 +391,7 @@ test('the owner can take a major-company pass away after opening the profile; th
   await store.finishScreening(claimed.id, { state: 'ready', screening, fit: screening.score, outcome: screeningOutcome(screening) });
   const list = response(); await admin({ method: 'GET', headers: {}, query: {} }, list);
   const row = list.body.requests[0];
-  assert.equal(row.outcome, 'passed'); assert.equal(readStatusToken(row.status_token, env), id);
+  assert.equal(row.outcome, 'review'); assert.equal(readStatusToken(row.status_token, env), id);
   const res = response();
   await admin({ method: 'POST', headers: {}, body: { id, action: 'linkedin_badge', confirmed: false, reviewNote: 'The profile shows a different employer.', expectedUpdatedAt: row.updated_at } }, res);
   assert.equal(res.statusCode, 200); assert.equal(res.body.outcome, 'review'); assert.equal(res.body.screening.passed, false); assert.equal(res.body.status, 'new');

@@ -15,7 +15,7 @@ const env = { REFERRAL_AI_ENABLED: '1', GEMINI_API_KEY: 'test-key' };
 const answer = (value, usage = { promptTokenCount: 1500, totalTokenCount: 1800 }) => Response.json({
   candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }], usageMetadata: usage });
 
-function fixture({ count = 1400, reply = () => answer(AI_NOTE), deny = null, enabled = env } = {}) {
+function fixture({ count = 1400, reply = () => answer(AI_NOTE), deny = null, enabled = env, now = () => Date.parse('2026-12-04T20:00:00Z') } = {}) {
   const calls = [], ledger = [];
   const spend = { async reserve(provider, operation, micros) {
     if (deny) throw new SpendDenied(deny);
@@ -29,7 +29,7 @@ function fixture({ count = 1400, reply = () => answer(AI_NOTE), deny = null, ena
     return reply(body);
   };
   const logs = [];
-  return { ai: createReferralAi({ env: enabled, fetchImpl, spend, log: message => logs.push(message) }), calls, ledger, logs };
+  return { ai: createReferralAi({ env: enabled, fetchImpl, spend, now, log: message => logs.push(message) }), calls, ledger, logs };
 }
 
 test('the rates used for the résumé quote match the shared model gateway', () => {
@@ -170,4 +170,15 @@ test('the rubric rejects padding and asks for substantive evidence rather than j
   assert.equal(f.calls[1].body.generationConfig.maxOutputTokens, 1600);
   const blocked = normalizeScreening({ ...AI_NOTE, consistency: 'conflicts' }, { resumeRead: true });
   assert.equal(blocked.passed, false); assert.equal(blocked.score, 59);
+});
+
+test('calibration supplies a server date, evidence dimensions and neutral score anchors without extra model calls', async () => {
+  const f = fixture(); const note = await f.ai.screen({ ...request, asOfDate: '2020-01-01' }, resume);
+  const instruction = f.calls[1].body.systemInstruction.parts[0].text;
+  for (const phrase of ['2026-12-04 (UTC)', 'not to your training cutoff', 'past start month followed by Present', '40-54', 'not employer prestige', 'personal impact', 'No ownership limits a path to 39', 'no depth limits it to 54', 'no attributable result limits it to 59']) assert.ok(instruction.includes(phrase), phrase);
+  assert.equal(note.evaluatedAt, '2026-12-04T20:00:00.000Z');
+  assert.equal(f.calls.filter(call => call.url.endsWith(':generateContent')).length, 1);
+  assert.equal(f.ledger.length, 1);
+  const path = f.calls[1].body.generationConfig.responseSchema.properties.assessment.properties.employer;
+  assert.ok(path.required.includes('support')); assert.deepEqual(path.properties.support.required, ['ownership', 'depth', 'impact']);
 });

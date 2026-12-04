@@ -23,9 +23,9 @@ export function form(overrides = {}) {
 }
 export const AI_NOTE = {
   assessment: {
-    employer: { score: 30, meetsBar: false, reason: 'Employment is described, but no major-company evidence.', evidence: ['Form: backend engineer at Northwind.'], links: [] },
+    employer: { score: 30, meetsBar: false, reason: 'Employment is described without specific engineering depth.', evidence: ['Form: backend engineer at Northwind.'], links: [], support: { ownership: [], depth: [], impact: [] } },
     openSource: { score: 82, meetsBar: true, reason: 'Original public event-driven platform with failure recovery and upstream reliability fixes.',
-      evidence: ['Resume p.2: built the public ledger with Kafka outbox, idempotent consumers, integration tests and recovery drills.'], links: ['https://github.com/example/ledger'] },
+      evidence: ['Resume p.2: built the public ledger with Kafka outbox and idempotent consumers; chose retry-safe writes over distributed transactions and validated zero duplicate settlements in recovery drills.'], links: ['https://github.com/example/ledger'], support: { ownership: [0], depth: [0], impact: [0] } },
     contests: { score: 0, meetsBar: false, reason: 'No LeetCode contest results supplied.', evidence: [], links: [] },
   },
   summary: 'Substantial open-source reliability engineering is the strongest submitted evidence; references still need review.',

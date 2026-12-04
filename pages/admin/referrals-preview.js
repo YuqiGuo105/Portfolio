@@ -38,7 +38,7 @@ export default function ReferralsPreview() {
             <p className={ui.subtitle}>
               This is what /admin/referrals will show. Entries marked “sample” are made up and have no résumé file; anything you send from{" "}
               <Link href="/referral"><a style={{ color: "#0f766e" }}>the form on /referral</a></Link> on this machine appears here too, with its file.
-              {outbox.aiEnabled ? " AI screening is on and uses the shared monthly budget." : " No model runs in this preview: a stand-in passes a request that names a GitHub or LeetCode link and scores any other under the bar, so you can watch a pass (two emails below) and an automatic decline."}
+              {outbox.aiEnabled ? " AI screening is on and uses the shared monthly budget." : " No model runs in this preview. Sample scores are fictional, links alone do not establish strong evidence, and every assessment waits for human review."}
             </p>
           </div>
           <div className={ui.headerActions}><button className={ui.buttonSecondary} onClick={() => setTick((value) => value + 1)}>Refresh</button></div>

@@ -21,7 +21,7 @@ export function previewSamples() {
     { name: 'Daniel Okafor (sample)', summary: 'Major-company engineering experience appears substantial. The LinkedIn profile is linked for you to open.',
       intro: 'Daniel was a software engineer at Microsoft, owning a storage replication service and its on-call rotation for three years. The resume names the team, dates and reliability outcomes. The LinkedIn profile is linked. This is fictional preview evidence.',
       path: 'employer', score: 84, reason: 'Specific major-company employment, ownership and impact. Open the LinkedIn profile before referring.',
-      evidence: ['Sample resume p.1: Microsoft engineer, 2022-2025; owned replication recovery and production on-call.'], links: [] },
+      evidence: ['Sample resume p.1: owned replication recovery, chose quorum writes to prevent split-brain and validated failover without lost acknowledged writes.'], links: [] },
     { name: 'Alex Park (sample)', summary: 'Sustained strong LeetCode contest performance is the qualifying submitted evidence.',
       intro: 'Alex reports a LeetCode contest rating of 2500 and repeated top-one-percent weekly finishes over thirty contests, with dated rankings on the profile. The results are sample data and have not been fetched.',
       path: 'contests', score: 88, reason: 'Repeated high rankings over many contests support strong competitive performance, not practice volume.',
@@ -38,10 +38,11 @@ export function previewSamples() {
   ];
   const rows = samples.map((sample, index) => {
     const assessment = { employer: absent(), openSource: absent(), contests: absent() };
-    assessment[sample.path] = { score: sample.score, meetsBar: sample.meetsBar !== false, reason: sample.reason, evidence: sample.evidence, links: sample.links };
+    assessment[sample.path] = { score: sample.score, meetsBar: sample.meetsBar !== false, reason: sample.reason, evidence: sample.evidence, links: sample.links,
+      support: sample.meetsBar === false ? { ownership: [], depth: [], impact: [] } : { ownership: [0], depth: [0], impact: [0] } };
     const screening = normalizeScreening({ assessment, summary: sample.summary, strengths: [], concerns: ['Fictional preview data; external sources have not been checked.'],
       followUps: [], consistency: 'consistent', flags: sample.flags || [] }, { resumeRead: true, profileUrl: base.profile_url, checks: sample.checks || null });
-    // As the worker leaves it: under the bar is declined at once, a pass has had its two emails.
+    // New scores are advisory; every sample awaits the owner's review.
     const outcome = screeningOutcome(screening);
     if (outcome === 'auto_declined') screening.auto = { declined: true, below: 60, at: new Date().toISOString() };
     return { ...base, idempotency_key: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, reference: `R-SAMPLE0${index + 1}`,
@@ -53,12 +54,20 @@ export function previewSamples() {
   rows.push({ ...base, idempotency_key: '00000000-0000-4000-8000-000000000006', reference: 'R-SAMPLE06', created_at: new Date().toISOString(),
     name: 'Priya Raman (sample)', email: 'sample6@example.com', intro: 'This sample was not assessed by a model. The owner still reads the request.',
     screening, recommendation: screening.recommendation, fit: null, outcome: 'review' });
+  const routine = normalizeScreening({ assessment: { employer: { score: 65, meetsBar: true,
+    reason: 'Credible implementation work, but no technical tradeoff or attributable validation is described.',
+    evidence: ['Sample resume: built business APIs and weekly reporting scripts; the employer serves a large customer base.'], links: [], support: { ownership: [0], depth: [], impact: [] } }, openSource: absent(), contests: absent() },
+    summary: 'Routine delivery with insufficient evidence of engineering depth; the server caps the model\'s proposed 65 at 54.',
+    strengths: ['Describes personal implementation work.'], concerns: ['Organization-wide scale does not establish individual impact.'], followUps: ['Which technical decision was yours and how was the result validated?'], consistency: 'consistent', flags: [] }, { resumeRead: true });
+  rows.push({ ...base, idempotency_key: '00000000-0000-4000-8000-000000000007', reference: 'R-SAMPLE07', created_at: new Date().toISOString(),
+    name: 'Routine Delivery (sample)', email: 'sample7@example.com', intro: 'A fictional calibration case: routine API and reporting work without a documented technical tradeoff.',
+    screening: routine, recommendation: routine.recommendation, fit: routine.score, outcome: 'review' });
   return rows;
 }
 
 // Local preview only, when no model is configured: a stand-in that follows one visible rule, so
-// the whole path can be tried by hand. A request that names a GitHub or LeetCode link passes;
-// one that names none is under the bar. It reads nothing else and is not a judgement of anyone.
+// the whole path can be tried by hand. A link alone does not demonstrate engineering depth.
+// It reads nothing else and is not a judgement of anyone.
 export function previewScreener() {
   return { enabled: () => true, async screen(request, resume) {
     const targets = evidenceTargets(request, resume?.bytes);
@@ -67,7 +76,7 @@ export function previewScreener() {
     if (github) assessment.openSource = { score: 84, meetsBar: true, reason: 'Preview stand-in: the request names a GitHub link.', evidence: ['Form or résumé: a GitHub link.'], links: ['https://github.com/example/preview'] };
     else if (targets.leetcode) assessment.contests = { score: 82, meetsBar: true, reason: 'Preview stand-in: the request names a LeetCode profile.', evidence: ['Form or résumé: a LeetCode link.'], links: [`https://leetcode.com/u/${targets.leetcode.username}`] };
     else assessment.openSource = { score: 28, meetsBar: false, reason: 'Preview stand-in: no GitHub or LeetCode link in the request.', evidence: ['Form: no public engineering reference.'], links: [] };
-    const note = normalizeScreening({ assessment, summary: 'Local preview stand-in, not a model: a GitHub or LeetCode link passes, anything else is under the bar.',
+    const note = normalizeScreening({ assessment, summary: 'Local preview stand-in, not a model: links alone do not establish ownership, depth or impact. Human review is required.',
       strengths: [], concerns: ['No model and no public lookup ran in this preview.'], followUps: [], consistency: 'not_checked', flags: [] }, { resumeRead: false, profileUrl: request.profileUrl });
     return { ...note, model: 'preview-stand-in' };
   } };

@@ -16,8 +16,8 @@ try {
     await page.goto(`${base}/admin/referrals-preview`, { waitUntil: 'domcontentloaded' });
     const row = name => page.getByRole('button', { name: new RegExp(`^${name}`) });
     await row('Daniel Okafor').waitFor();
-    assert.match(await row('Maya Lin').innerText(), /Pass · 86\/100/);
-    assert.match(await row('Alex Park').innerText(), /Pass · 88\/100/);
+    assert.match(await row('Maya Lin').innerText(), /Evidence meets bar · 86\/100/);
+    assert.match(await row('Alex Park').innerText(), /Evidence meets bar · 88\/100/);
     assert.match(await row('Project Collector').innerText(), /Below threshold · 32\/100/);
     assert.match(await row('Daniel Okafor').innerText(), /Pending badge check · 59\/100/);
     await row('Daniel Okafor').click();
@@ -30,7 +30,7 @@ try {
     const saved = await (await result).json();
     assert.equal(saved.screening.score, 84); assert.equal(saved.screening.passed, true);
     assert.equal(saved.screening.linkedinBadge.checkedBy, 'local-preview'); assert.equal(saved.status, 'new');
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(node => node.textContent.startsWith('Daniel Okafor') && node.textContent.includes('Pass · 84/100')));
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(node => node.textContent.startsWith('Daniel Okafor') && node.textContent.includes('Evidence meets bar · 84/100')));
     await note.fill('Fictional local test: resetting the sample badge to unconfirmed.');
     await page.getByRole('button', { name: 'Badge not verified' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(node => node.textContent.startsWith('Daniel Okafor') && node.textContent.includes('Pending badge check · 59/100')));

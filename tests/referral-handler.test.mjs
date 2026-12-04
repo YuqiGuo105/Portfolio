@@ -255,7 +255,7 @@ test('the worker endpoint runs only with the scheduler secret; the daily GET als
 test('only the owner can attest an official LinkedIn badge; stale checks and applicant claims do not pass', async () => {
   const f = fixture();
   const raw = structuredClone(AI_NOTE);
-  raw.assessment.employer = { score: 85, meetsBar: true, reason: 'Substantial major-company engineering work.', evidence: ['Resume p.1: named company, role, dates and impact.'], links: [] };
+  raw.assessment.employer = { score: 85, meetsBar: true, reason: 'Substantial engineering work.', evidence: ['Resume p.1: personal ownership, a concrete technical tradeoff and a validated result.'], links: [], support: { ownership: [0], depth: [0], impact: [0] } };
   raw.assessment.openSource = { score: 0, meetsBar: false, reason: 'No public work.', evidence: [], links: [] };
   const row = await queued(f, { linkedinBadge: { confirmed: true }, score: 100, passed: true });
   assert.equal(row.linkedinBadge, undefined); assert.equal(row.score, undefined);

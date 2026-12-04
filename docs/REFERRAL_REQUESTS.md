@@ -108,18 +108,29 @@ password-protected, with no scripts, launch actions or embedded files. A file th
 before anyone can open it and the request is marked "résumé refused"; the applicant's status page
 says so and they may send the request again.
 
-The `evidence-v2` policy is **not job matching**. It produces a private 0-100 evidence score with
-a pass mark of **60**. The résumé is the main evidence: someone who has one of these lists it there.
+The `evidence-v3` policy is **not job matching**. It produces a private, advisory 0-100 evidence score with
+an evidence bar of **60**, not an applicant selection decision. The resume is the main evidence.
 At least one of three independent paths must qualify:
 
-1. Substantial software-engineering work at a company that is well regarded in its industry (a
-   major technology or financial company, or a smaller one with a strong engineering reputation or
-   a well-known product), or engineering work that is clearly strong in itself, on the résumé with
-   team, dates and what was built. A LinkedIn profile link is optional and is for the owner to open.
+1. Substantial individual software-engineering ownership, technical decisions and attributable
+   outcomes, regardless of employer prestige or size, on the resume with team, dates and what was
+   built. Company-wide traffic/customer counts are not individual impact. A LinkedIn profile link is optional and is for the owner to open.
    Recording "not verified" on the review page takes the pass away again.
 2. Strong original open-source engineering or substantive merged upstream work. Stars, technology
    lists, tutorial clones and trivial PR counts are not enough.
 3. Strong LeetCode weekly/biweekly performance, supported by rating, dated rankings and consistency.
+
+Calibration anchors: 40-54 for credible routine delivery without demonstrated depth; 55-59 for
+some depth without attributable outcomes; 60-69 for clearly supported ownership, depth and results;
+70-79 for sustained/corroborated strength; 80-89 exceptional; 90-100 rare outstanding evidence.
+Each model path must cite zero-based indices into its evidence quotations for `support.ownership`,
+`support.depth` and `support.impact`. The server caps missing ownership at 39, missing depth at 54,
+and missing impact/validation at 59. These are evidence gaps, not claims about a person's ability.
+Qualitative validation (for example a correctness or recovery test) counts; metrics are not mandatory.
+The indices enforce citation presence, not semantic truth: the owner must still read the quotations.
+The prompt receives the server's UTC date and the note records `evaluatedAt`, avoiding false
+future-date concerns based on model training dates. Existing scores keep their original policy;
+they are not silently converted or re-screened. No extra model call, paid service or budget increase.
 
 ### Public-data checks (`publicEvidence.mjs`)
 
@@ -148,14 +159,13 @@ in other people's repositories, the contest rating and how many contests stand b
 
 | Outcome | When | What happens |
 |---|---|---|
-| `passed` | one path qualifies | status stays "new"; two emails go out together (below) |
-| `auto_declined` | a model scored it under `REFERRAL_AUTO_DECLINE_BELOW` (60; `0` switches this off) and nothing is left for a person to check | status becomes "declined"; one email to the applicant from the no-reply mailbox, with no score and no reason (`REFERRAL_DECLINE_MAILS_PER_DAY`, 100; never for a request flagged as spam or prompt injection); the résumé file is deleted by the next housekeeping run |
-| `review` | no model note, a résumé that disagrees with the introduction, a lookup that could not be made, or the owner's own "not verified" | waits in the list and the digest |
+| `review` | every new or re-screened assessment, high or low | waits in the list and the owner's digest; no automatic selection/rejection or applicant outcome mail |
+| `passed` / `auto_declined` | historical stored outcomes only | kept for compatibility; this calibration does not rewrite them or generate new ones |
 
-Automatic decline only touches a request whose status is still "new", never one the owner has
-moved, and "Screen again" undoes it when the new result is not a decline. The owner can overrule
-it by choosing another status. The model supplies scores and reasons; the server computes the
-result: the strongest path wins, **not the sum**. Spam, prompt injection, off-topic requests and
+`REFERRAL_AUTO_DECLINE_BELOW` no longer determines outcomes for new screenings. Existing owner
+statuses such as reviewing, referred or declined are preserved. The model supplies scores and
+reasons; the server computes the evidence signal: the strongest path wins, **not the sum**.
+Spam, prompt injection, off-topic requests and
 conflicting evidence cannot pass. All material is untrusted; the prompt excludes protected
 characteristics and rejects padding. Malformed model responses fall back to an unscored
 completeness note, which decides nothing.
@@ -178,7 +188,10 @@ rate limited per network, and returns the reference, company, role titles, two t
 stage: screening, with Yuqi, passed screening, referred, not selected, closed, or résumé unreadable.
 **Never the score, the note or a reason.** The review page has "See what the applicant sees".
 
-### The two emails for a pass
+### Legacy queued outcome emails
+
+This transport remains only for previously stored outcomes. `evidence-v3` never creates a
+pass/decline outcome or sends these emails on the strength of a model score.
 
 Sent by the worker, together, from the **no-reply mailbox** (`REFERRAL_NOREPLY_SMTP_URL`,
 `REFERRAL_NOREPLY_FROM`): a note to the owner asking him to refer, with the introduction, the
@@ -229,7 +242,7 @@ note, "Screen again" and delete.
 | `REFERRAL_AI_ENABLED` | `1` switches AI screening on. Anything else: completeness check only. |
 | `REFERRAL_GOOGLE_API_KEY` | Gemini key for screening. Falls back to `DISCOVERY_GOOGLE_API_KEY`, then `GEMINI_API_KEY`. |
 | `REFERRAL_AI_DAILY_LIMIT` | AI screenings a day (40). |
-| `REFERRAL_AUTO_DECLINE_BELOW` | Evidence score under which a request is declined automatically (60, never above the pass mark). `0` switches it off. |
+| `REFERRAL_AUTO_DECLINE_BELOW` | Legacy configuration; ignored for new evidence-v3 screening outcomes, which always require human review. |
 | `REFERRAL_GITHUB_TOKEN` | Optional GitHub token with no scopes, for the public-data lookups. Falls back to `GITHUB_TOKEN`, then `GITHUB_PAT`. |
 | `RESEND_API_KEY` | Set by the Resend integration on Vercel (resource `resend-email-blue-mountain`, free plan: 3,000 emails a month, 100 a day). With it, mail leaves from `no-reply@yuqi.site` (or `REFERRAL_NOREPLY_FROM`) through Resend; the domain must be verified there. |
 | `REFERRAL_NOREPLY_SMTP_URL`, `REFERRAL_NOREPLY_FROM` | The no-reply mailbox, for example `smtps://user:password@smtp.host:465` and `Referral desk <no-reply@yuqi.site>`. Must not be the owner's own address. |
