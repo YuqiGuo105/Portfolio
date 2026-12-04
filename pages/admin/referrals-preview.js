@@ -18,6 +18,7 @@ export default function ReferralsPreview() {
   const [outbox, setOutbox] = useState({ outbox: [], aiEnabled: false });
   const [tick, setTick] = useState(0);
   const api = useMemo(() => ({
+    emailStatus: (id, mailId, { signal } = {}) => request(`/api/referral/preview?action=email_status&id=${encodeURIComponent(id)}&mailId=${encodeURIComponent(mailId)}`, { signal }),
     sendEmail: (id, draft) => request("/api/referral/preview", { method: "POST", body: JSON.stringify({ id, action: "email_send", draft }) }),
     emailDraft: (id, draft) => request("/api/referral/preview", { method: "POST", body: JSON.stringify({ id, action: "email_draft", draft }) }),
     list: () => request("/api/referral/preview"),

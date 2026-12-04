@@ -7,6 +7,7 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 
 export function createReferralForwarder({ store, storage, queue, mailer, isRateLimited = async () => false, now = Date.now }) {
   return {
+    status(id, mailId) { return queue.get(id, mailId); },
     async enqueue(id, draft, actorId) {
       if (!actorId) throw problem(403, 'An identified administrator is required.');
       if (!mailer.enabled()) throw problem(503, 'Work-email sending is not configured. Nothing was sent.');

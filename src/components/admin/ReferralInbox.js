@@ -81,7 +81,7 @@ function EvidenceScore({ request, busy, onBadge }) {
   );
 }
 
-function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescreen, onBadge, onEmailDraft, onSendEmail, currentCompany }) {
+function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescreen, onBadge, onEmailDraft, onSendEmail, onEmailStatus, onEmailReceipt, currentCompany }) {
   const note = request.screening || {};
   const roles = storedRoles(request);
   const [ownerNote, setOwnerNote] = useState(request.owner_note || "");
@@ -104,7 +104,7 @@ function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescree
   const fileNote = pending(request) ? "being checked" : request.state === "file_rejected" ? "refused and deleted" : request.resume_path ? "" : "deleted";
   return (
     <div className={styles.detail}>
-      <ReferralForwardEmail request={request} currentCompany={currentCompany} onDownload={onEmailDraft} onSend={onSendEmail} disabled={busy} />
+      <ReferralForwardEmail request={request} currentCompany={currentCompany} onDownload={onEmailDraft} onSend={onSendEmail} onCheck={onEmailStatus} onReceipt={onEmailReceipt} disabled={busy} />
       <div>
         <div className={styles.block}>
           <h4 className={styles.blockTitle}>
@@ -325,6 +325,8 @@ export default function ReferralInbox({ api, onState }) {
               <Detail key={request.id} request={request} busy={busy === request.id}
                 currentCompany={offer?.company} onEmailDraft={(draft) => api.emailDraft(request.id, draft)}
                 onSendEmail={(draft) => api.sendEmail(request.id, draft)}
+                onEmailStatus={(mailId, options) => api.emailStatus(request.id, mailId, options)}
+                onEmailReceipt={(receipt) => setRequests(current => current.map(item => item.id === request.id ? { ...item, work_email: receipt } : item))}
                 onStatus={(status) => change(request.id, { action: "status", status })}
                 onNote={(note) => change(request.id, { action: "note", note })}
                 onResume={() => download(request.id)}

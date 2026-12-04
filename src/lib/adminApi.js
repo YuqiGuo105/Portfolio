@@ -97,6 +97,7 @@ export const adminApi = {
     clear(keys) { return request('/api/admin/notification-dismissals', { method: 'POST', body: JSON.stringify({ keys }) }); },
   },
   referrals: {
+    emailStatus(id, mailId, { signal } = {}) { return request(`/api/admin/referrals?action=email_status&id=${encodeURIComponent(id)}&mailId=${encodeURIComponent(mailId)}`, { signal }); },
     sendEmail(id, draft) { return request('/api/admin/referrals', { method: 'POST', body: JSON.stringify({ id, action: 'email_send', draft }) }); },
     emailDraft(id, draft) { return request('/api/admin/referrals', { method: 'POST', body: JSON.stringify({ id, action: 'email_draft', draft }) }); },
     list() { return request('/api/admin/referrals'); },

@@ -206,6 +206,14 @@ export function createReferralAdminHandler({ authorize, store, storage, availabi
     if (!user) return undefined;
     try {
       if (req.method === 'GET') {
+        if (req.query?.action === 'email_status') {
+          const { id, mailId } = req.query;
+          if (!UUID.test(String(id || '')) || !UUID.test(String(mailId || ''))) return res.status(400).json({ error: 'invalid_request' });
+          if (!forwarder) return res.status(503).json({ error: 'forward_unavailable' });
+          // Poll only this receipt: no attachment reads, list reload or worker wake-up.
+          const receipt = await forwarder.status(id, mailId);
+          return receipt ? res.status(200).json(receipt) : res.status(404).json({ error: 'not_found', message: 'This sending record is no longer available.' });
+        }
         const status = validStatus(req.query?.status) ? req.query.status : undefined;
         let requests = await store.list(status);
         if (requests === null) return res.status(200).json({ enabled: false, requests: [], offer: await offer() });

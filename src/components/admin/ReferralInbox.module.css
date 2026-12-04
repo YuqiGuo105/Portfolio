@@ -440,6 +440,18 @@
 .inbox.inbox .forwardPrimary:hover { background: #115e59; color: #fff; }
 .inbox.inbox .forwardWarning { padding: 10px 12px; border-left: 3px solid #b7791f; background: #fff7df; color: #745213; font-size: 12px; }
 .inbox.inbox .forwardError { color: #a73931; font-size: 13px; }
+.forwardReceipt { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 12px 14px; border: 1px solid #c3d8ec; border-radius: 6px; background: #f0f6fc; color: #244a70; overflow-wrap: anywhere; }
+.forwardReceipt > svg { flex: 0 0 auto; margin-top: 2px; }
+.forwardReceipt > div { min-width: 0; }
+.inbox.inbox .forwardReceipt strong { font-size: 14px; color: inherit; }
+.inbox.inbox .forwardReceipt p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: inherit; }
+.forwardReceipt time { display: block; margin-top: 5px; font-size: 12px; }
+.forwardReceipt .action { margin-top: 10px; }
+.forwardReceipt[data-state="accepted"] { border-color: #abd6c4; background: #edf8f1; color: #205e44; }
+.forwardReceipt[data-state="failed"] { border-color: #e3b7ad; background: #fff2ee; color: #8b3225; }
+.forwardSpin { animation: forwardSpin 1s linear infinite; }
+@keyframes forwardSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .forwardSpin { animation: none; } }
 @media (max-width: 600px) {
   .forwardHeader { flex-wrap: wrap; }
   .inbox.inbox .forward .action { min-height: 42px; white-space: normal; line-height: 1.3; text-align: center; }

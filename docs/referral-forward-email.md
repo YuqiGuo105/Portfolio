@@ -22,6 +22,8 @@ Resend attempts use one stable idempotency key per queued message, with at most 
 
 **Queued** means persisted in the sending queue. **Accepted** means the mail provider accepted it, not that the inbox received it. There is no delivery webhook in this change. Real mailbox delivery remains a separate deployment acceptance check with an explicitly approved test recipient.
 
+The result appears immediately below the main send button (and remains visible when the composer is closed). Pending receipts are checked through the admin-only `GET /api/admin/referrals?action=email_status&id=<request-id>&mailId=<mail-id>`. Each query reads only the matching receipt, without loading attachments, waking the worker or sending again. Checks run sequentially every three seconds for at most one minute, skip hidden tabs, abort after eight seconds, and stop on a terminal result or when the request is closed. A timeout or network failure preserves the last known state and offers **Check sending status**, never a false send-failure or delivery claim. No migration, new service or background schedule is needed for this feedback.
+
 ## Local Verification
 
 ```sh

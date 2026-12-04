@@ -118,6 +118,23 @@ test('SMTP is not retried when the provider accepted mail but persisting the rec
   assert.equal((await f.queue.latest([f.row.id]))[0].error, 'delivery_unknown');
 });
 
+test('status checks are admin-only, request-scoped, read-only and return a small receipt', async () => {
+  const f = fixture(); let authorized = false, kicks = 0;
+  const mail = await f.forwarder.enqueue(f.row.id, f.draft, 'admin');
+  const handler = createReferralAdminHandler({ ...f, availability: openFor(), kick: async () => kicks++, authorize: async (_req, res) => {
+    if (!authorized) { res.status(403).json({ error: 'forbidden' }); return null; } return { userId: 'admin' };
+  } });
+  const call = async query => { const res = response(); await handler({ method: 'GET', query: { action: 'email_status', id: f.row.id, mailId: mail.id, ...query } }, res); return res; };
+  assert.equal((await call()).statusCode, 403); authorized = true;
+  assert.equal((await call({ mailId: 'invalid' })).statusCode, 400);
+  assert.equal((await call({ id: '00000000-0000-4000-8000-000000000001' })).statusCode, 404);
+  const pending = await call(); assert.equal(pending.statusCode, 200); assert.equal(pending.body.state, 'queued');
+  assert.deepEqual(Object.keys(pending.body).sort(), ['at', 'error', 'id', 'requestId', 'state', 'to']);
+  await f.forwarder.drain(); const accepted = await call(); assert.equal(accepted.body.state, 'accepted');
+  assert.equal(f.sent.length, 1); assert.equal(kicks, 0, 'read checks do not enqueue, send or wake a worker');
+  await f.store.remove(f.row.id); assert.equal((await call()).statusCode, 404);
+});
+
 test('Resend receives actual PDF bytes and a single recipient, never a public resume URL', async () => {
   const f = fixture(); await f.forwarder.enqueue(f.row.id, f.draft, 'admin'); await f.forwarder.drain();
   let request;

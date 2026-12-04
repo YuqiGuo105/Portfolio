@@ -6,6 +6,11 @@ const failure = () => { throw new Error('Work email queue unavailable'); };
 export function supabaseForwardQueue(client) {
   const table = () => client.from('referral_forward_mail');
   return {
+    async get(requestId, mailId) {
+      const result = await table().select('id,request_id,payload,state,sent_at,created_at,error_code').eq('request_id', requestId).eq('id', mailId).maybeSingle();
+      if (result.error) return failure();
+      return receipt(result.data);
+    },
     async enqueue(input) {
       const result = await table().insert(input).select('*').single();
       if (!result.error) return result.data;
@@ -37,6 +42,10 @@ export function memoryForwardQueue({ now = Date.now, exists = async () => true }
   const jobs = new Map();
   const iso = value => new Date(value).toISOString();
   return {
+    async get(requestId, mailId) {
+      const job = jobs.get(mailId);
+      return job?.request_id === requestId && await exists(requestId) ? receipt(job) : null;
+    },
     async enqueue(input) {
       const old = [...jobs.values()].find(row => row.request_id === input.request_id && row.actor_id === input.actor_id && row.fingerprint === input.fingerprint);
       if (old) return structuredClone(old);
