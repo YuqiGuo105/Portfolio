@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { talkPreviewEnabled } from "../src/lib/talkPreview.mjs";
 import { Check } from "lucide-react";
 import Layout from "../src/layout/Layout";
 import SeoHead from "../src/components/SeoHead";
@@ -13,6 +14,7 @@ import styles from "../styles/ReferralPage.module.css";
 // Same static page as /talk in every other respect: the company comes from the work history
 // when the page is generated, and the page is regenerated in the background.
 export async function getStaticProps() {
+  if (!talkPreviewEnabled()) return { notFound: true };
   const { referralRuntime } = await import("../src/lib/referral/runtime.mjs");
   const { publicAvailability } = await import("../src/lib/referral/availability.mjs");
   const state = await referralRuntime().availability.get();

@@ -95,16 +95,13 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => mount.unmount()); globalThis.fetch = nativeFetch; });
 after(() => dom.window.close());
 
-test('Contact Me exposes a direct referral link without switching tabs or making requests', async () => {
+test('Contact Me renders without a referral link or an intake request', async () => {
   for (const referral of [OPEN, { company: null, reason: 'paused' }]) {
     await render(React.createElement(ContactForm, { referral }));
     assert.equal($('#contact-section .m-titles > #tour-contact').textContent, 'Contact Me');
     assert.equal(all('#contact-section .contact-details .numbers-item').length, 3);
     assert.ok($('#contact-section .vertical-line.contact-form-column [data-talk-hub="section"]'));
-    const link = all('#contact-section a').find(node => node.textContent === 'Request a referral');
-    assert.ok(link);
-    assert.equal(link.getAttribute('href'), '/referral');
-    assert.equal(link.getAttribute('target'), null);
+    assert.equal($('#contact-section a[href="/referral"]'), null);
     assert.equal(all('[role="tab"]')[0].getAttribute('aria-selected'), 'true');
     assert.equal($('[data-wizard]'), null);
     assert.deepEqual(requests, []);
@@ -157,12 +154,12 @@ test('arrow keys move between the choices', async () => {
   assert.equal(all('[role="tab"]')[0].getAttribute('aria-selected'), 'true');
 });
 
-test('/talk offers a message or a live chat; the retired /talk?intent=referral is sent on to /referral', async () => {
+test('/talk offers a message or a live chat; the retired referral intent leaves the message tab open', async () => {
   router.query = { intent: 'referral' };
   await render(React.createElement(TalkHub, { mode: 'page', referral: OPEN }));
   assert.deepEqual(all('[role="tab"]').map(tab => tab.querySelector('.intentTitle').textContent), ['Send a message', 'Chat or call live']);
   assert.equal($('#talk-panel-referral'), null); assert.equal($('[data-wizard]'), null);
-  assert.deepEqual(router.replaced, ['/referral']);
+  assert.deepEqual(router.replaced, []);
   await click(all('[role="tab"]')[1]);
   assert.deepEqual(router.replaced.at(-1), { pathname: '/talk', query: { intent: 'chat' } });
   await click(all('[role="tab"]')[0]);

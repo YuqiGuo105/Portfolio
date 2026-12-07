@@ -1,8 +1,13 @@
+import { talkPreviewEnabled } from '../../src/lib/talkPreview.mjs';
 import Layout from "../../src/layout/Layout";
 import SeoHead from "../../src/components/SeoHead";
 import ReferralStatus from "../../src/components/talk/ReferralStatus";
 import hub from "../../src/components/talk/Talk.module.css";
 import styles from "../../styles/TalkPage.module.css";
+
+export function getStaticProps() {
+  return talkPreviewEnabled() ? { props: {} } : { notFound: true };
+}
 
 // A static page: the request it shows is named by the token after "#" in the link, which the
 // browser keeps to itself, so nothing about a request is ever in a URL, a log or a cache.

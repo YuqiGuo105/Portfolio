@@ -43,7 +43,7 @@ export default function ReferralsPreview() {
           </div>
           <div className={ui.headerActions}><button className={ui.buttonSecondary} onClick={() => setTick((value) => value + 1)}>Refresh</button></div>
         </header>
-        <ReferralInbox key={tick} api={api} />
+        <ReferralInbox key={tick} api={api} preview />
         <section className={ui.section}>
           <div className={ui.sectionHeader}><h2 className={ui.sectionTitle}>Emails this preview would have sent</h2><span className={ui.sectionMeta}>Kept in memory, never sent</span></div>
           {outbox.outbox.length === 0

@@ -57,7 +57,7 @@ test('home and card entry points share only public profile fields and use the sa
 test('the homepage links Contact Me to a standalone card without loading the sharing dialog', () => {
   const home = readFileSync(new URL('../pages/index.js', import.meta.url), 'utf8');
   const layout = readFileSync(new URL('../src/layout/Layout.js', import.meta.url), 'utf8');
-  assert.match(home, /<ContactForm referral=\{referral\} shareCardHref="\/card"/);
+  assert.match(home, /<ContactForm shareCardHref="\/card"/);
   assert.doesNotMatch(home, /onShareCard|openShare|cardShareContent/);
   assert.doesNotMatch(layout, /onShareCard/);
   assert.doesNotMatch(home, /<Layout onShareCard/);

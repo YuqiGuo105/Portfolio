@@ -27,9 +27,6 @@ function previewHistory(env) {
   return [{ id: 2, name, subname: 'Software Engineer - Full-time', date: 'Dec 2024 - Current', text: '' }, past];
 }
 
-// Pages that state the employer or the referral company; regenerated at once when either changes.
-const PAGES = ['/', '/talk', '/referral'];
-
 const KEY = Symbol.for('portfolio.referral.runtime.work-email.v1');
 export function referralRuntime() {
   if (globalThis[KEY]) return globalThis[KEY];
@@ -46,7 +43,10 @@ export function referralRuntime() {
   const history = preview ? previewHistory(process.env) : null;
   const roles = createRoleSource({ load: () => (preview ? history : loadExperiences(client)) });
   const availability = createReferralAvailability({ roles, store });
-  const refresh = async res => { for (const path of PAGES) await res.revalidate(path); };
+  const refresh = async res => {
+    await res.revalidate('/');
+    if (preview) await res.revalidate('/referral');
+  };
   // Preview never sends mail: what would have been sent is kept so the preview page can show it.
   const sendMail = preview
     ? async mail => keepPreviewMail({ kind: 'referral', subject: mail.subject, replyTo: mail.replyTo || '', text: mail.text, attachments: [] })

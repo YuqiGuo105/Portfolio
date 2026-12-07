@@ -1,11 +1,9 @@
 import Link from "next/link";
-import { ArrowRight, Handshake, Share2 } from "lucide-react";
+import { Share2 } from "lucide-react";
 import TalkHub from "./talk/TalkHub";
-import { referralHref } from "./talk/links";
 import styles from "./ContactForm.module.css";
 
-// Keep direct contact and referral links separate from the message/live-chat switcher.
-const ContactForm = ({ referral = null, shareCardHref }) => (
+const ContactForm = ({ shareCardHref }) => (
   <section className="section section-bg" id="contact-section">
     <div className="container">
       <div className={`m-titles ${styles.sectionHeading}`}>
@@ -38,16 +36,9 @@ const ContactForm = ({ referral = null, shareCardHref }) => (
               </a>
             </div>
           </div>
-          <Link href={referralHref} prefetch={false}>
-            <a className={styles.referralLink}>
-              <Handshake size={20} aria-hidden="true" />
-              <span>Request a referral</span>
-              <ArrowRight size={18} aria-hidden="true" />
-            </a>
-          </Link>
         </div>
         <div className="col-md-9 vertical-line contact-form-column">
-          <TalkHub mode="section" referral={referral} />
+          <TalkHub mode="section" />
         </div>
       </div>
     </div>

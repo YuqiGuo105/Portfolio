@@ -4,7 +4,7 @@ import { useRouter } from "next/router";
 import { Handshake, Mail, MessagesSquare } from "lucide-react";
 import MessageForm from "./MessageForm";
 import LiveChatPanel from "./LiveChatPanel";
-import { REFERRAL_PATH, TALK_PATH } from "./links";
+import { TALK_PATH } from "./links";
 import styles from "./Talk.module.css";
 
 // The full form is only needed on /referral, so the other pages do not download it.
@@ -55,11 +55,9 @@ export default function TalkHub({ mode = "section", initialIntent = "message", r
   };
 
   // /talk?intent=chat opens that tab directly (static page, so the query arrives after hydration).
-  // /talk?intent=referral is retired: an old link is sent on to the referral page.
   useEffect(() => {
     if (mode !== "page" || !router.isReady) return;
     const wanted = Array.isArray(router.query.intent) ? router.query.intent[0] : router.query.intent;
-    if (wanted === "referral" && !only) { router.replace(REFERRAL_PATH); return; }
     if (choices.some(({ id }) => id === wanted)) show(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, router.isReady, router.query.intent]);

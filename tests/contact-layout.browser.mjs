@@ -60,7 +60,7 @@ try {
     await page.keyboard.press('ArrowRight');
     assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true');
     assert.equal(await tabs.nth(1).evaluate(node => node === document.activeElement), true);
-    await section.getByRole('link', { name: 'Request a referral', exact: true }).waitFor();
+    assert.equal(await section.locator('a[href="/referral"]').count(), 0);
     const live = section.getByRole('link', { name: 'Open TalkNest' });
     assert.equal(await live.getAttribute('target'), '_blank');
     assert.equal(await live.getAttribute('rel'), 'noopener noreferrer');

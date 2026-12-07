@@ -203,7 +203,7 @@ function Detail({ request, busy, onStatus, onNote, onDelete, onResume, onRescree
 
 // `api` is { list(), update(id, change), remove(id), resume(id) }: the admin API in production, the
 // in-memory preview API on the local preview page.
-export default function ReferralInbox({ api, onState }) {
+export default function ReferralInbox({ api, onState, preview = false }) {
   const [requests, setRequests] = useState([]);
   const [enabled, setEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -280,7 +280,7 @@ export default function ReferralInbox({ api, onState }) {
     <div className={styles.inbox}>
       {!enabled && <div className={styles.banner}>The referral_requests table is missing. Apply supabase/migrations/20261116090000_referral_requests.sql; until then the referral form cannot accept requests.</div>}
       {error && <div className={styles.banner} role="alert">{error}</div>}
-      {offer && (
+      {preview && offer && (
         <div className={styles.offer} data-open={offer.accepting ? "yes" : "no"}>
           <p className={styles.offerText}>
             {offer.accepting && <>The form on /talk is open for referrals at <strong>{offer.company}</strong>, your current employer in the work history{offer.since ? ` (since ${offer.since})` : ""}.</>}

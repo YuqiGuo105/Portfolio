@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { talkPreviewEnabled } from "../src/lib/talkPreview.mjs";
 import HomeSections from "../src/components/discovery/HomeSections";
 import ContactForm from "../src/components/ContactForm";
 import TestimonialSlider from "../src/components/TestimonialSlider";
@@ -53,19 +54,16 @@ export async function getStaticProps() {
   ]);
   // A rebuild that could not read the videos is dropped, so the page already published keeps them.
   keepPublishedPage(media);
-  // Where a referral can be asked for follows the work history too (see src/lib/referral/availability.mjs).
-  const { referralRuntime } = await import("../src/lib/referral/runtime.mjs");
-  const { publicAvailability } = await import("../src/lib/referral/availability.mjs");
-  const runtime = referralRuntime();
-  const referral = publicAvailability(await runtime.availability.get().catch(() => null));
-  // The local preview has no database: its stand-in work history supplies the employer there.
-  const previewRole = runtime.preview ? (await runtime.roles.get()).role : null;
+  let previewRole = null;
+  if (talkPreviewEnabled()) {
+    const { referralRuntime } = await import("../src/lib/referral/runtime.mjs");
+    previewRole = (await referralRuntime().roles.get()).role;
+  }
   return {
     props: {
       initialContent: { projects: featured.projects, systems: featured.systems, blogs, lifeBlogs, experiences },
       // The employer named in the introduction and in structured data: the open-ended row of the work history.
       currentRole: previewRole || currentRole(experiences),
-      referral,
       demos: media.demos,
       intro: media.intro,
       introStatus: media.introStatus,
@@ -91,7 +89,7 @@ const BlogSliderArrow = ({ className = "", onClick, direction }) => {
   );
 };
 
-const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: builtRole = null, referral = null, demos = [], intro: initialIntro = null, introStatus = 'unavailable' }) => {
+const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: builtRole = null, demos = [], intro: initialIntro = null, introStatus = 'unavailable' }) => {
   const { intro, status, refresh } = useIntroPresentation(initialIntro, introStatus);
   const [introOpen, setIntroOpen] = useState(false);
   const introButton = useRef(null);
@@ -1814,7 +1812,7 @@ const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: bui
         )}
 
         <DashboardPanels />
-          <ContactForm referral={referral} shareCardHref="/card" />
+          <ContactForm shareCardHref="/card" />
         <GuideHighlights />
         <SiteTour />
       </Layout>

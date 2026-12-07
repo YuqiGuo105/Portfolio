@@ -217,11 +217,14 @@ test('an attempt that never got its résumé in, or whose file was refused, can 
 test('the status link opens one request and shows its stage, never the score or the note', async () => {
   const f = site();
   const { done } = await f.apply();
-  const token = done.body.statusToken;
-  assert.match(token, /^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/);
+  assert.equal(done.body.statusToken, '');
   const [row] = await f.store.list();
+  const preview = { ...env, NODE_ENV: 'development' };
+  const token = statusToken(row.id, preview);
+  assert.match(token, /^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/);
+  assert.equal(statusUrl(row.id, env), '');
   assert.equal(readStatusToken(token, env), row.id);
-  assert.equal(statusUrl(row.id, env), `https://www.yuqi.site/talk/status#${token}`);
+  assert.equal(statusUrl(row.id, preview), `https://www.yuqi.site/talk/status#${token}`);
   await f.store.update(row.id, { state: 'ready', screening: normalizeScreening(AI_NOTE, { resumeRead: true }), fit: 82, recommendation: 'strong', outcome: 'passed', owner_note: 'private' });
   const res = await f.send(f.status, { token });
   assert.equal(res.statusCode, 200); assert.equal(res.headers['Cache-Control'], 'no-store');
@@ -380,7 +383,7 @@ test('the no-reply mailbox is never the owner\'s own address', async () => {
   assert.deepEqual(calls[1].body.to, ['alex@example.com']);
 });
 
-test('the owner can take a major-company pass away after opening the profile; the review list carries the applicant link', async () => {
+test('the owner can take a major-company pass away after opening the profile; the production review list omits the retired applicant link', async () => {
   const store = memoryReferralStore(), kicks = [];
   const admin = createReferralAdminHandler({ authorize: async () => ({ userId: 'owner' }), store, storage: memoryResumeStorage(), availability: openFor(), kick: async () => { kicks.push(1); }, env });
   const id = randomUUID(); const body = form();
@@ -391,7 +394,7 @@ test('the owner can take a major-company pass away after opening the profile; th
   await store.finishScreening(claimed.id, { state: 'ready', screening, fit: screening.score, outcome: screeningOutcome(screening) });
   const list = response(); await admin({ method: 'GET', headers: {}, query: {} }, list);
   const row = list.body.requests[0];
-  assert.equal(row.outcome, 'review'); assert.equal(readStatusToken(row.status_token, env), id);
+  assert.equal(row.outcome, 'review'); assert.equal(row.status_token, '');
   const res = response();
   await admin({ method: 'POST', headers: {}, body: { id, action: 'linkedin_badge', confirmed: false, reviewNote: 'The profile shows a different employer.', expectedUpdatedAt: row.updated_at } }, res);
   assert.equal(res.statusCode, 200); assert.equal(res.body.outcome, 'review'); assert.equal(res.body.screening.passed, false); assert.equal(res.body.status, 'new');

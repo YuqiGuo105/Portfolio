@@ -16,7 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // '' when no secret is configured: the form then simply shows no link.
 export function statusToken(id, env = process.env) {
   const key = secret(env);
-  if (!key || !UUID.test(String(id || '').toLowerCase())) return '';
+  if (env.NODE_ENV === 'production' || !key || !UUID.test(String(id || '').toLowerCase())) return '';
   return `${Buffer.from(String(id).replaceAll('-', ''), 'hex').toString('base64url')}.${mac(String(id).toLowerCase(), key).toString('base64url')}`;
 }
 
