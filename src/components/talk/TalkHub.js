@@ -16,8 +16,8 @@ export const INTENTS = [
   { id: "chat", title: "Chat or call live", label: "Live chat", hint: "On TalkNest, my chat and calling app.", icon: MessagesSquare },
 ];
 const CONTACT_INTENTS = INTENTS.filter(({ id }) => id !== "referral");
-// The referral tab names the company it is for, or says that requests are closed.
-const hintFor = (item, referral) => (item.id !== "referral" ? item.hint : referral?.company ? `At ${referral.company}. About five minutes.` : "Not open right now.");
+// The referral tab says how long it takes, or that requests are closed. It does not name the employer.
+const hintFor = (item, referral) => (item.id !== "referral" ? item.hint : referral?.company ? item.hint : "Not open right now.");
 
 // Shown instead of the form when there is nowhere to refer to (between jobs) or requests are switched off.
 function ReferralClosed({ reason, onMessage }) {

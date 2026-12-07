@@ -17,6 +17,11 @@ const UNAVAILABLE = { daily_limit: 'Today\'s shared voice allowance is used up. 
 // Deployment configuration, never a visitor choice or an automatic fallback.
 const provider = process.env.NODE_ENV === 'development'
   && process.env.NEXT_PUBLIC_VOICE_DEFAULT_PROVIDER === 'qwen' ? 'qwen' : 'google';
+// Who hears the call, named before the microphone opens. The relay's session answer says which.
+const CARRIERS = { Qwen: 'Alibaba Cloud (Qwen)', Google: 'Google (Gemini)' };
+// A visitor reads what a call does once per browser; after that a call starts as soon as it opens.
+const NOTICE_KEY = 'yuqi_voice_notice_v1';
+const noticeRead = () => { try { return window.localStorage.getItem(NOTICE_KEY) === '1'; } catch { return false; } };
 
 export default function LiveVoiceCall({ onClose, onStateChange, audioActivation }) {
   const router = useRouter();
@@ -45,6 +50,7 @@ export default function LiveVoiceCall({ onClose, onStateChange, audioActivation 
   const [elapsed, setElapsed] = useState(0);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [noticed, setNoticed] = useState(noticeRead);
   const active = ['connecting', 'listening', 'thinking', 'speaking'].includes(state.status);
   const connected = ['listening', 'thinking', 'speaking'].includes(state.status);
 
@@ -174,13 +180,20 @@ export default function LiveVoiceCall({ onClose, onStateChange, audioActivation 
 
   useEffect(() => {
     if (!config || autoStarted.current) return;
+    // The microphone stays closed until the visitor has read who processes the call.
+    if (config.configured && !noticed) return;
     autoStarted.current = true;
     if (config.configured) startRef.current(activation.current);
     else {
       releaseVoiceAudio(activation.current);
       setState({ status: 'error', error: '' });
     }
-  }, [config]);
+  }, [config, noticed]);
+
+  const acceptNotice = () => {
+    try { window.localStorage.setItem(NOTICE_KEY, '1'); } catch { /* The call still starts; the notice shows again next time. */ }
+    setNoticed(true);
+  };
 
   const navigate = async () => {
     if (!session.current?.isNavigationCurrent(navigation)) { setNavigation(null); return; }
@@ -196,9 +209,11 @@ export default function LiveVoiceCall({ onClose, onStateChange, audioActivation 
   const close = () => { session.current?.close(); onClose(); };
   const turns = [...history, partial].filter(turn => turn.user || turn.assistant);
   const last = turns.at(-1);
-  const waiting = state.status === 'connecting' || state.status === 'ready';
+  // Configured, not yet started, and waiting for the visitor to read the notice.
+  const holding = Boolean(config?.configured) && !noticed && state.status === 'ready';
+  const waiting = !holding && (state.status === 'connecting' || state.status === 'ready');
   // One small sign beside the status: waiting, done, failed, muted, or the live line itself.
-  const cue = waiting ? <Loader2 size={16} className={styles.spinner} /> : state.status === 'ended' ? <Check size={16} />
+  const cue = holding ? <Phone size={15} /> : waiting ? <Loader2 size={16} className={styles.spinner} /> : state.status === 'ended' ? <Check size={16} />
     : state.status === 'error' ? <AlertCircle size={16} /> : muted ? <MicOff size={15} />
       : <span className={styles.meter} aria-hidden="true"><i /><i /><i /><i /><i /></span>;
   const time = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
@@ -216,7 +231,10 @@ export default function LiveVoiceCall({ onClose, onStateChange, audioActivation 
     </header>
     <VoiceCallStage status={state.status} level={sceneLevel} visible={!collapsed && !transcriptOpen} />
     <section className={styles.conversation}>
-      <div className={styles.status} role="status">{cue}<span>{muted && active ? 'Mic muted' : LABELS[state.status]}</span></div>
+      <div className={styles.status} role="status">{cue}<span>{holding ? 'Ready when you are' : muted && active ? 'Mic muted' : LABELS[state.status]}</span></div>
+      {holding && <p className={styles.disclosure} data-voice-notice>
+        Your voice is sent live to {CARRIERS[config.provider] || 'an AI voice service'} so Mr. Pot can hear and answer you. No audio is saved; a text transcript is kept privately for review. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
+      </p>}
       {state.error && <p className={styles.error} role="alert">{state.error}</p>}
       {/* One reason is enough: a failed call already says why. */}
       {config && !config.configured && !state.error && <p className={styles.error}>{UNAVAILABLE[config.reason] || 'Voice is temporarily unavailable. Please try later.'}</p>}
@@ -243,7 +261,8 @@ export default function LiveVoiceCall({ onClose, onStateChange, audioActivation 
         {active && <button type="button" className={styles.secondary} title={muted ? 'Unmute microphone' : 'Mute microphone'} aria-label={muted ? 'Unmute microphone' : 'Mute microphone'} aria-pressed={muted} disabled={state.status === 'connecting'} onClick={() => {
           session.current?.mute(!muted); setMuted(!muted);
         }}>{muted ? <MicOff size={22} /> : <Mic size={22} />}</button>}
-        {active ? <button type="button" className={styles.hangup} title="End call" aria-label="End call" onClick={() => session.current?.close()}><PhoneOff size={23} /></button>
+        {holding ? <button type="button" className={styles.start} title="Start the call" onClick={acceptNotice}><Phone size={20} /><span>Start the call</span></button>
+          : active ? <button type="button" className={styles.hangup} title="End call" aria-label="End call" onClick={() => session.current?.close()}><PhoneOff size={23} /></button>
           : state.status !== 'ready' && <button type="button" className={styles.start} title="Call Mr. Pot again" aria-label="Call Mr. Pot again" disabled={!config?.configured} onClick={() => start()}><Phone size={20} /><span>Call again</span></button>}
         <button type="button" className={styles.secondary} title="Show transcript" aria-label="Show transcript" aria-pressed={transcriptOpen} disabled={!turns.length} onClick={() => setTranscriptOpen(value => !value)}><MessageSquareText size={21} /></button>
       </div>

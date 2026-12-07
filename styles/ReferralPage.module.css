@@ -269,6 +269,15 @@
 
 .page .other a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 
+.page .disclaimer {
+  max-width: 640px;
+  margin: 14px auto 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page .start { transition: none; }
 }

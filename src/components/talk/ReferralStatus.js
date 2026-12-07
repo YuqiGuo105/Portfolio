@@ -18,10 +18,10 @@ const STEPS = [
 const STAGES = {
   screening: { step: 1, title: "Your request is being screened", text: "The résumé is checked and the request is screened against what I look for. This usually takes under a minute; this page updates by itself." },
   file_problem: { step: 1, tone: "warn", title: "Your résumé could not be read", text: "The file was not a plain PDF, was password-protected, or contained something a résumé does not need, so it was deleted. Nothing else was lost: you can send the request again with a plain PDF." },
-  review: { step: 2, title: "Your request is with Yuqi", text: "It passed the automatic checks that could be made and is waiting for me to read it. There is nothing you need to do." },
+  review: { step: 2, title: "Your request is with Yuqi", text: "It has been screened and is waiting for me to read it myself. There is nothing you need to do." },
   qualified: { step: 2, title: "Your request passed screening", text: "I have been asked to submit your referral. A referral is not guaranteed, and it is not a job offer: I still read the request myself." },
   referred: { step: 3, done: true, title: "You have been referred", text: "I submitted your referral. What happens next is decided by the company’s recruiting team, who will contact you directly if they go ahead." },
-  not_selected: { step: 3, done: true, tone: "warn", title: "This request was not selected", text: "I am not able to refer you for this request. Requests are screened automatically against what I look for before I refer anyone, and this outcome is not a judgement of you. Your résumé file is deleted." },
+  not_selected: { step: 3, done: true, tone: "warn", title: "This request was not selected", text: "I am not able to refer you for this request. This outcome is not a judgement of you. Your résumé file is deleted." },
   closed: { step: 3, done: true, title: "This request is closed", text: "It is no longer being considered. Your résumé file is deleted." },
 };
 const when = (value) => { try { return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { return ""; } };

@@ -90,6 +90,43 @@
   background: #e8f2f0;
 }
 
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 16px 0 0;
+  padding: 14px 18px;
+  border: 1px solid #d8e0df;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.choice p {
+  margin: 0;
+  color: #465963;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.choiceButton {
+  padding: 8px 14px;
+  border: 1px solid #0f766e;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f766e;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  height: auto;
+  min-height: 0;
+  cursor: pointer;
+}
+
+.choiceButton:hover { background: #e8f2f0; }
+.choiceButton:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+
 .footer {
   display: flex;
   flex-wrap: wrap;

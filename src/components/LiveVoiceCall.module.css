@@ -177,7 +177,8 @@
 .call .destination:hover { background: var(--vc-accent-soft-hover); }
 .call .shownNote { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; margin: 0; color: var(--vc-live); font-size: 12px; font-weight: 600; }
 .call .turnNote { color: var(--vc-muted); font-size: 11.5px; margin-top: 2px; }
-.call .disclosure { margin: 0; color: var(--vc-muted); font-size: 12px; text-align: center; }
+.call .disclosure { margin: 0; max-width: 440px; color: var(--vc-muted); font-size: 12px; line-height: 1.45; text-align: center; overflow-y: auto; }
+.call .disclosure a { color: var(--vc-accent); text-decoration: underline; text-underline-offset: 2px; }
 
 /* The controls sit on the same floor. */
 .footer { grid-row: 4; display: flex; align-items: center; justify-content: center; width: 100%; padding: 0 16px 8px; background: var(--vc-floor); }

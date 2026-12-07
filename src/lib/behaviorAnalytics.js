@@ -44,7 +44,7 @@ function uuid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function privacySignalDenied() {
+export function privacySignalDenied() {
   if (typeof navigator === "undefined") return false;
   return navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
 }

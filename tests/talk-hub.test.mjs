@@ -276,7 +276,9 @@ test('arriving at the review does not send anything; sending needs consent and v
   // Regression: the click on "Continue" must not also submit the form it turns into.
   assert.deepEqual(requests, []); assert.deepEqual(errors(), []);
   assert.equal($('[data-verification]').getAttribute('data-verification'), 'referral_submit');
-  assert.match(container.textContent, /an AI model \(Google Gemini\) may read them to screen the request/);
+  assert.match(container.textContent, /an AI model \(Google Gemini\) may read them to help him review the request/);
+  assert.match(container.textContent, /nothing is decided automatically/);
+  assert.match(container.textContent, /passes my introduction, résumé and contact details to the recruiting team at/);
   assert.match(container.textContent, /the résumé file within 30 days or as soon as the request is closed/);
   await submitForm();
   assert.deepEqual(errors(), ['Please confirm how your details will be used.']); assert.deepEqual(requests, []);
@@ -442,15 +444,16 @@ test('typed answers survive a reload in the same tab', async () => {
 
 // ── Following the current employer ──────────────────────────────────────────
 
-test('the standalone hub names whichever company the page was given, on the tab and the form', async () => {
+test('the standalone hub follows whichever company the page was given without naming it on the tab or in the heading', async () => {
   const referral = { company: 'Northwind Labs', reason: null };
   await render(React.createElement(TalkHub, { mode: 'page', initialIntent: 'referral', only: 'referral', syncUrl: false, referral }));
-  assert.equal(all('[role="tab"]')[1].querySelector('.intentHint').textContent, 'At Northwind Labs. About five minutes.');
+  assert.equal(all('[role="tab"]')[1].querySelector('.intentHint').textContent, 'About five minutes.');
   assert.ok($('#talk-panel-referral [data-wizard]'));
   assert.doesNotMatch(container.textContent, /Goldman/);
 
   await render(React.createElement(ReferralWizard, { company: 'Northwind Labs' }));
-  assert.match($('#referral-step-title').textContent, /Which roles at Northwind Labs\?/);
+  // The form's first heading names no company.
+  assert.equal($('#referral-step-title').textContent, 'Which roles are you applying for?');
   assert.doesNotMatch(container.textContent, /Goldman/);
 });
 

@@ -7,7 +7,9 @@ import { TALK_PATH } from "../src/components/talk/links";
 import styles from "../styles/ReferralPage.module.css";
 
 // The referral form at its own address, so a link sent to someone previews as what it is.
-// The preview names no company: it says "Ask for a referral" and nothing else.
+// The preview names no company: it says "Ask for a referral" and nothing else. The pitch does not
+// name the employer either; the form names it where an applicant has to know it (which postings),
+// and the note under the form says the page is personal and not run by the employer.
 // Same static page as /talk in every other respect: the company comes from the work history
 // when the page is generated, and the page is regenerated in the background.
 export async function getStaticProps() {
@@ -23,7 +25,7 @@ export default function ReferralPage({ referral }) {
     <Layout>
       <SeoHead
         title="Ask for a referral"
-        description="Ask Yuqi Guo for a referral. Every request is evaluated by his own AI screening system, and you can follow yours on a status page."
+        description="Ask Yuqi Guo for a referral. Every request gets a full evaluation from his own AI screening system and is read by him personally, and you can follow yours on a status page."
         url="/referral"
       />
       <section className={`section ${styles.page}`}>
@@ -33,15 +35,15 @@ export default function ReferralPage({ referral }) {
               <div>
                 <h1 className={styles.title}>Let me put your name forward.</h1>
                 <p className={styles.lead}>
-                  A referral sends your application in with my name on it. Tell me the role, send your résumé,
-                  and I will take it from there{company ? ` at ${company}` : ""}.
+                  A referral sends your application in with my name on it. Tell me the role and send your résumé;
+                  I read every request myself before I refer anyone.
                 </p>
                 <a className={styles.start} href="#referral-form">Start my request</a>
                 <p className={styles.terms}>Free, always. About five minutes. One request per person.</p>
               </div>
               {/* An illustration of what is being asked for; it holds no data. */}
               <div className={styles.slip} aria-hidden="true">
-                <p className={styles.slipHead}><span>Employee referral</span><span>No. R-2026</span></p>
+                <p className={styles.slipHead}><span>Referral request</span><span>No. R-2026</span></p>
                 <dl className={styles.fields}>
                   <div><dt>Candidate</dt><dd className={styles.blank}>Your name here</dd></div>
                   <div><dt>Role</dt><dd className={styles.blank}>The opening you choose</dd></div>
@@ -61,11 +63,11 @@ export default function ReferralPage({ referral }) {
               </li>
               <li>
                 <h2>Get a full evaluation</h2>
-                <p>My own AI screening system reads your whole background and résumé, usually within a minute.</p>
+                <p>My own AI screening system reads your whole background and résumé, usually within a minute, so every request gets a careful look.</p>
               </li>
               <li>
                 <h2>Follow it to the referral</h2>
-                <p>A private status page shows every stage. When your request passes, I am asked to submit your referral.</p>
+                <p>A private status page shows every stage. I read each request myself and decide whether to refer you.</p>
               </li>
             </ol>
 
@@ -81,6 +83,11 @@ export default function ReferralPage({ referral }) {
             </div>
             <p className={styles.other}>
               Not after a referral? <Link href={TALK_PATH}><a>Send me a message or chat live</a></Link>.
+            </p>
+            <p className={styles.disclaimer} data-referral-disclaimer>
+              This is my personal page. It is not run, reviewed or endorsed by {company || "my employer"}.
+              A referral passes your application to the company&apos;s recruiting team, who alone decide on
+              interviews and offers; it is not a promise of either.
             </p>
           </div>
         </div>

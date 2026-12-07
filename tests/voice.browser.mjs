@@ -45,6 +45,8 @@ async function preparePage(viewport = { width: 1440, height: 1000 }) {
     return route.continue();
   });
   await page.addInitScript(() => {
+    // These flows test a call itself; the one-time notice before a first call is covered by voice-call-notice.test.mjs.
+    try { localStorage.setItem('yuqi_voice_notice_v1', '1'); } catch { /* about:blank before navigation */ }
     window.__voiceTest = { streams: [], contexts: [], focus: [] };
     const focus = HTMLElement.prototype.focus;
     HTMLElement.prototype.focus = function (...args) {

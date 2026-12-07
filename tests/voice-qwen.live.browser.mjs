@@ -39,6 +39,8 @@ try {
     return route.continue();
   });
   await page.addInitScript(() => {
+    // These flows test a call itself; the one-time notice before a first call is covered by voice-call-notice.test.mjs.
+    try { localStorage.setItem('yuqi_voice_notice_v1', '1'); } catch { /* about:blank before navigation */ }
     const Audio = window.AudioContext;
     window.__qwenLive = { contexts: [], streams: [], maxLevel: 0 };
     window.AudioContext = class extends Audio { constructor(...args) { super(...args); window.__qwenLive.contexts.push(this); } };

@@ -284,7 +284,7 @@ export default function ReferralWizard({ company, plain = false }) {
             </button>
           </div>
         </>}
-        <p>The outcome of screening is emailed to {done.email}. If your request passes, I am asked to submit your referral. A referral is not guaranteed. One request per person is considered.</p>
+        <p>I read every request myself. Your status page shows where it stands, including the outcome. A referral is not guaranteed. One request per person is considered.</p>
       </div></div>
     );
   }
@@ -313,7 +313,7 @@ export default function ReferralWizard({ company, plain = false }) {
 
       {step === 0 && (
         <section aria-labelledby="referral-step-title">
-          <h3 className={styles.stepHeading} id="referral-step-title" ref={heading} tabIndex={-1}>Which roles at {company}?</h3>
+          <h3 className={styles.stepHeading} id="referral-step-title" ref={heading} tabIndex={-1}>Which roles are you applying for?</h3>
           <p className={styles.lead}>You can request a referral for up to three openings. Start with your first choice.</p>
           {/* The referral page says this in its own header. */}
           {!plain && (<div className={styles.explain} style={{ marginBottom: 22 }} data-referral-how>
@@ -322,7 +322,7 @@ export default function ReferralWizard({ company, plain = false }) {
               <ol className={styles.sequence}>
                 <li><span><strong>Comprehensive.</strong> It weighs your whole background and résumé, not a list of keywords.</span></li>
                 <li><span><strong>Fast.</strong> Your request is accepted at once and evaluated in the background, so the form never keeps you waiting.</span></li>
-                <li><span><strong>Clear.</strong> You get an answer either way, and a private status page shows every stage. Each person can ask once.</span></li>
+                <li><span><strong>Clear.</strong> I read every request myself, and a private status page shows every stage. Each person can ask once.</span></li>
               </ol>
             </div>)}
           <Field id="referral-roleTitle" label="Role title" hint="Your first-choice opening." error={errors.roleTitle}>
@@ -330,7 +330,7 @@ export default function ReferralWizard({ company, plain = false }) {
           </Field>
           <Field id="referral-jobUrl" label="Links to the postings" hint="Up to 3 links from the company’s careers site, separated by commas. Put your first choice first." error={errors.jobUrl}>
             <textarea {...input("jobUrl", { hint: true })} className={styles.textarea} maxLength={(LIMITS.jobUrl + 2) * MAX_REFERRAL_ROLES}
-              rows={3} style={{ minHeight: 100 }} placeholder="https://higher.gs.com/roles/123, https://higher.gs.com/roles/456" autoComplete="off" spellCheck={false} />
+              rows={3} style={{ minHeight: 100 }} autoComplete="off" spellCheck={false} />
           </Field>
           <div className={styles.row}>
             <Field id="referral-jobId" label="Job or requisition ID" optional hint="First choice." error={errors.jobId}>
@@ -434,7 +434,7 @@ export default function ReferralWizard({ company, plain = false }) {
             {roles.map((role, index) => <div className={styles.reviewGroup} key={index}>
               <h4>Role {index + 1}{index === 0 ? " · First choice" : ""}</h4>
               <dl>
-                <div><dt>Role</dt><dd>{role.roleTitle} at {company}</dd></div>
+                <div><dt>Role</dt><dd>{role.roleTitle}</dd></div>
                 <div><dt>Posting</dt><dd>{role.jobUrl}</dd></div>
                 {(role.jobId || role.location) && <div><dt>ID and location</dt><dd>{[role.jobId, role.location].filter(Boolean).join(" · ")}</dd></div>}
                 {role.requirements && <div><dt>Requirements you pasted</dt><dd>{role.requirements}</dd></div>}
@@ -465,9 +465,10 @@ export default function ReferralWizard({ company, plain = false }) {
             <input type="checkbox" id="referral-consent" checked={consent} aria-invalid={errors.consent ? "true" : undefined}
               onChange={(event) => { setConsent(event.target.checked); if (errors.consent) setErrors({}); }} />
             <span>
-              I agree that Yuqi receives these details and my résumé, and that an AI model (Google Gemini) may read them to screen the request.
-              A request under the screening bar is declined automatically;
-              I can follow the outcome on my status page, and only Yuqi sees the score and the notes. The site deletes the request 30 days after the last activity on it, and the résumé file within 30 days or as soon as the request is closed. <Link href="/privacy"><a target="_blank" rel="noopener">Privacy</a></Link>
+              I agree that Yuqi receives these details and my résumé, and that an AI model (Google Gemini) may read them to help him review the request.
+              Yuqi reads every request himself; nothing is decided automatically.
+              If he refers me, he passes my introduction, résumé and contact details to the recruiting team at {company}, which may include sending them to his work email there.
+              I can follow where the request stands on my status page, and only Yuqi sees the score and the notes. The site deletes the request 30 days after the last activity on it, and the résumé file within 30 days or as soon as the request is closed. <Link href="/privacy"><a target="_blank" rel="noopener">Privacy</a></Link>
             </span>
           </label>
           {errors.consent && <p className={styles.error} role="alert" style={{ margin: "-10px 0 16px" }}><CircleAlert size={14} aria-hidden="true" /><span>{errors.consent}</span></p>}
