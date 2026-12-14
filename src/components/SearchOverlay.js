@@ -60,6 +60,7 @@ export default function SearchOverlay({ isOpen, onClose }) {
   const searchMeta = useRef({});
   closeRef.current = onClose;
   const searchQuery = query.trim();
+  const ready = !composing && searchQuery.length >= (discovery ? 2 : 1);
   const selectedSource = SOURCE_OPTIONS.find(option => option.value === source);
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export default function SearchOverlay({ isOpen, onClose }) {
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || !searchQuery || composing || (discovery && searchQuery.length < 2)) {
+    if (!isOpen || !ready) {
       setResults([]); setTotal(0); setError(false); setLoading(false);
       setQuerySuggestions([]);
       return undefined;
@@ -96,7 +97,7 @@ export default function SearchOverlay({ isOpen, onClose }) {
     const controller = new AbortController();
     let disposed = false;
     let deadline;
-    setLoading(true); setError(false);
+    setLoading(true); setError(false); setQuerySuggestions([]);
     const timer = setTimeout(async () => {
       deadline = setTimeout(() => {
         controller.abort();
@@ -108,19 +109,22 @@ export default function SearchOverlay({ isOpen, onClose }) {
       const typeahead = enhanced && submittedQuery !== searchQuery;
       if (enhanced && !typeahead) params.set('semantic', '1');
       try {
-        let response = await fetch(`${enhanced ? `/api/discovery/${typeahead ? 'suggest' : 'search'}` : '/api/search'}?${params}`, { signal: controller.signal });
-        if (!response.ok && enhanced && response.status !== 429) response = await fetch(`/api/search?${params}`, { signal: controller.signal });
-        if (!response.ok) throw new Error("Search unavailable");
-        let payload = await response.json();
+        const response = await fetch(`${enhanced ? `/api/discovery/${typeahead ? 'suggest' : 'search'}` : '/api/search'}?${params}`, { signal: controller.signal });
+        if (!response.ok && (!enhanced || response.status === 429)) throw new Error("Search unavailable");
+        let payload = response.ok ? await response.json() : {};
         if (disposed || controller.signal.aborted) return;
-        if (payload.suggestions) {
-          setQuerySuggestions(payload.suggestions.filter(item => item.kind === 'query'));
-          const rows = payload.suggestions.filter(item => item.url && (!source || item.kind === source)).map((item, index) => ({
-            id: item.id, sourceId: item.id, source: item.kind === 'project' ? 'Projects' : 'Blog', title: item.text, url: item.url, rank: index + 1,
-          }));
-          payload = { results: rows, total: rows.length, modelVersion: payload.modelVersion };
-        } else setQuerySuggestions([]);
-        setResults(payload.results || []); setTotal(payload.total || 0);
+        const suggestions = payload.suggestions?.filter(item => item.kind === 'query') || [];
+        // A hints-only response (older deployments) is not a complete search.
+        if (enhanced && !Array.isArray(payload.results)) {
+          params.delete('semantic');
+          const fallback = await fetch(`/api/search?${params}`, { signal: controller.signal });
+          if (!fallback.ok) throw new Error("Search unavailable");
+          payload = await fallback.json();
+          if (disposed || controller.signal.aborted) return;
+        }
+        if (!Array.isArray(payload.results)) throw new Error("Invalid search response");
+        setQuerySuggestions(suggestions);
+        setResults(payload.results); setTotal(payload.total ?? payload.results.length);
         searchMeta.current = { requestId: payload.requestId, modelVersion: payload.modelVersion };
         if (!typeahead) trackBehavior("search_performed", { properties: { component: "search", resultCount: payload.total || 0,
           modelVersion: payload.modelVersion, recommendationRequestId: payload.requestId } });
@@ -132,7 +136,7 @@ export default function SearchOverlay({ isOpen, onClose }) {
       }
     }, 250);
     return () => { disposed = true; clearTimeout(timer); clearTimeout(deadline); controller.abort(); };
-  }, [searchQuery, source, isOpen, composing, retry, submittedQuery, discovery]);
+  }, [searchQuery, source, isOpen, ready, retry, submittedQuery, discovery]);
 
   const clearSearch = () => { setQuery(""); setSubmittedQuery(''); inputRef.current?.focus(); };
   const chooseTab = (event, index) => {
@@ -157,10 +161,10 @@ export default function SearchOverlay({ isOpen, onClose }) {
               onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
               placeholder="Search anything..." aria-label="Search" maxLength={300} autoComplete="off" spellCheck={false}
               onKeyDown={event => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && discovery) { event.preventDefault(); setSubmittedQuery(searchQuery); }
+                if (event.key === 'Enter' && ready && !event.nativeEvent.isComposing && discovery) { event.preventDefault(); setSubmittedQuery(searchQuery); }
                 if (event.key === "ArrowDown" && !event.nativeEvent.isComposing) { const result = dialogRef.current?.querySelector('[data-testid="search-result"]'); if (result) { event.preventDefault(); result.focus(); } }
               }} />
-            {discovery && searchQuery.length >= 2 && <button type="button" className={styles.iconButton} onClick={() => setSubmittedQuery(searchQuery)} aria-label="Search all content" title="Search all content"><ArrowRight size={18} aria-hidden="true" /></button>}
+            {discovery && ready && <button type="button" className={styles.iconButton} onClick={() => setSubmittedQuery(searchQuery)} aria-label="Search all content" title="Search all content"><ArrowRight size={18} aria-hidden="true" /></button>}
             {query && <button type="button" className={styles.iconButton} onClick={clearSearch} aria-label="Clear search" title="Clear search"><X size={17} aria-hidden="true" /></button>}
           </div>
           <button type="button" onClick={onClose} className={`${styles.iconButton} ${styles.close}`} aria-label="Close search" title="Close search"><X size={21} aria-hidden="true" /></button>
@@ -173,14 +177,14 @@ export default function SearchOverlay({ isOpen, onClose }) {
         </div>
         <div className={styles.body} id="search-content" role="tabpanel" aria-labelledby={`search-tab-${SOURCE_OPTIONS.indexOf(selectedSource)}`} aria-busy={loading}>
           {querySuggestions.length > 0 && <div className={styles.querySuggestions} aria-label="Suggested searches">{querySuggestions.map(item => <button type="button" key={item.text} onClick={() => { setQuery(item.text); setSubmittedQuery(item.text); }}><Search size={14} aria-hidden="true" />{item.text}</button>)}</div>}
-          <p className={styles.srOnly} role="status" aria-live="polite">{loading ? "Searching" : error ? "Search unavailable" : searchQuery ? `${total} results` : "Search ready"}</p>
+          <p className={styles.srOnly} role="status" aria-live="polite">{loading ? "Searching" : error ? "Search unavailable" : ready ? `${total} results` : "Search ready"}</p>
           {loading ? <div className={styles.loading} aria-hidden="true">
             <div className={styles.sectionLabel}>Searching</div>
             {[0, 1, 2].map(i => <div className={styles.skeleton} key={i}><span /><div><span /><span /><span /></div></div>)}
           </div> : error ? <div className={styles.empty}>
             <TriangleAlert size={32} aria-hidden="true" /><h3>Search temporarily unavailable</h3>
             <p>Your search is still here.</p><button type="button" className={styles.action} onClick={() => { setRetry(value => value + 1); inputRef.current?.focus(); }}><RotateCw size={16} aria-hidden="true" />Try again</button>
-          </div> : !searchQuery ? <div className={styles.explore}>
+          </div> : !ready ? <div className={styles.explore}>
             <div className={styles.sectionLabel}>Explore the portfolio</div>
             {COLLECTIONS.map(({ title, detail, url, icon: Icon }) => <a key={url} href={url} onClick={onClose} className={styles.collection}>
               <Icon size={22} aria-hidden="true" /><div><strong>{title}</strong><span>{detail}</span></div><ArrowRight size={18} aria-hidden="true" />

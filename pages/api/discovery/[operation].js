@@ -19,8 +19,9 @@ export default async function handler(req, res) {
     if (op === 'recommend') return res.status(200).json(await service.recommendations(String(req.query.id || '').slice(0, 50)));
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (q.length < 2 || q.length > 300) return res.status(400).json({ error: 'Enter 2 to 300 characters.' });
-    if (op === 'suggest') return res.status(200).json(await service.suggest(q));
-    return res.status(200).json(await service.search(q, String(req.query.source || ''), req.query.semantic === '1'));
+    const source = String(req.query.source || '');
+    if (op === 'suggest') return res.status(200).json(await service.suggest(q, source));
+    return res.status(200).json(await service.search(q, source, req.query.semantic === '1'));
   } catch (error) {
     return res.status(error instanceof RangeError ? 400 : 503).json({ error: 'Discovery is temporarily unavailable.' });
   }

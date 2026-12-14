@@ -82,10 +82,39 @@ test('each rebuild limits paid attempts and continues from cached vectors', asyn
 });
 test('All search retains legacy metadata without embedding or reranking it', async () => {
   const f = fixture(), extra = { id: 'Resume:education', title: 'Education', source: 'Resume' };
-  const service = createDiscoveryService({ ...f, secondarySearch: async () => [extra] });
+  const service = createDiscoveryService({ ...f, secondarySearch: async (_, source) => source ? [] : [extra] });
   assert.ok((await service.search('Kafka')).results.some(item => item.id === extra.id));
   assert.ok(!(await service.search('Kafka', 'project')).results.some(item => item.id === extra.id));
   assert.equal(f.calls.embed, 0);
+});
+test('typing and submitting retain full-index matches alongside titles with correct filters, ranks and access flags', async () => {
+  const f = fixture(), queries = [];
+  const project = { id: 'PROJECT:one', source: 'Projects', sourceId: items[0].contentId, title: 'Kafka delivery', url: 'https://www.yuqi.site' + items[0].url };
+  const life = { id: 'LIFE_BLOG:one', source: 'Life', sourceId: items[0].contentId, title: 'Starting out', sourceRequiresLogin: true };
+  const service = createDiscoveryService({ ...f, secondarySearch: async (q, source) => {
+    queries.push([q, source]);
+    return source ? [project] : [life, project];
+  } });
+  for (const method of ['suggest', 'search']) {
+    const response = await service[method]('Kafka');
+    assert.deepEqual(response.results.map(row => row.id), [life.id, project.id, items[1].id]);
+    assert.deepEqual(response.results.map(row => row.rank), [1, 2, 3]);
+    assert.ok(response.results[0].sourceRequiresLogin);
+    assert.deepEqual((await service[method]('k8s', 'project')).results.map(row => row.id), [project.id]);
+    await assert.rejects(service[method]('Kafka', 'private'), RangeError);
+  }
+  assert.deepEqual(queries, [['Kafka', ''], ['k8s', 'project'], ['Kafka', ''], ['k8s', 'project']]);
+  assert.equal(f.calls.embed + f.calls.rerank, 0);
+});
+test('an unavailable full index is not a false zero, and either healthy source can still serve matches', async () => {
+  const outage = async () => { throw new Error('offline'); };
+  const localOnly = createDiscoveryService({ ...fixture(), secondarySearch: outage });
+  const indexOnly = createDiscoveryService({ ...fixture(), loadCatalog: outage, secondarySearch: async () => [{ id: 'Resume:1', source: 'Resume' }] });
+  for (const method of ['suggest', 'search']) {
+    await assert.rejects(localOnly[method]('missing'), /offline/);
+    assert.ok((await localOnly[method]('Kafka')).results.length);
+    assert.equal((await indexOnly[method]('career')).results[0].id, 'Resume:1');
+  }
 });
 test('semantic search and recommendations cache results, mint new feedback ids', async () => {
   const f = fixture(); await f.service.rebuild();

@@ -17,7 +17,7 @@
   font: 400 14px/1.45 "DM Sans", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-  padding: 144px 40px 84px;
+  padding: 144px 40px 112px;
 }
 :global(body.dark-skin) .dashboard {
   --paper: #171e22;
@@ -33,15 +33,6 @@
   --plum: #d7adf5;
 }
 .inner { max-width: 1192px; margin: auto; }
-/* Keep the launcher available without a wide label over the numerical columns. */
-:global(body):has(.dashboard) :global(#__chat_widget_root#__chat_widget_root .launch-button) {
-  height: 50px; width: 50px; min-width: 0; padding: 0; border-radius: 50%;
-  justify-content: center; border-color: #81a19a; box-shadow: 0 2px 10px #12323224;
-}
-:global(body):has(.dashboard) :global(.launch-button .cw-pot-launch) { margin: 0; --pot-size: 42px; }
-:global(body):has(.dashboard) :global(.cw-launch-name) {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-}
 .inner .back, .credit a, .sectionHead > span, .metrics dt, .row > span:first-child {
   display: inline-flex; align-items: center; gap: 8px; min-width: 0;
 }
@@ -155,7 +146,7 @@
 .tip b { margin-left: 8px; color: inherit; }
 .credit { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 30px; justify-content: flex-end; }
 @media (max-width: 1050px) {
-  .dashboard { padding: 126px 26px 86px; --world-height: 388px; }
+  .dashboard { padding: 126px 26px 112px; --world-height: 388px; }
   .split { grid-template-columns: minmax(0, 1.5fr) minmax(285px, 1fr); gap: 24px; }
   .metrics > div { padding-left: 20px; }
   .heading h1 { font-size: 36px; }
@@ -173,7 +164,7 @@
   .code { display: none; }
 }
 @media (max-width: 710px) {
-  .dashboard { padding: 116px 18px 90px; }
+  .dashboard { padding: 116px 18px 104px; }
   .heading { flex-direction: column; align-items: flex-start; margin: 12px 0 18px; gap: 18px; }
   .ranges { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0,1fr)); }
   .inner .ranges button { width: 100%; min-width: 0; height: 38px; font-size: 13px; padding: 0; }

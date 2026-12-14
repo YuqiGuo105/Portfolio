@@ -58,6 +58,70 @@ afterEach(t => {
 });
 after(() => dom.window.close());
 
+function enableDiscovery(t) {
+  const previous = process.env.NEXT_PUBLIC_DISCOVERY_ENABLED;
+  process.env.NEXT_PUBLIC_DISCOVERY_ENABLED = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_DISCOVERY_ENABLED;
+    else process.env.NEXT_PUBLIC_DISCOVERY_ENABLED = previous;
+  });
+}
+
+test('legacy hints fall back to ranked results; submitted search uses the full response once', async t => {
+  enableDiscovery(t);
+  type('k8s'); await advance(t);
+  assert.match(requests[0].url, /^\/api\/discovery\/suggest\?/);
+  await act(async () => requests[0].resolve(Response.json({ suggestions: [{ kind: 'query', text: 'Kubernetes' }] })));
+  assert.doesNotMatch(document.body.textContent, /No matches/);
+  assert.equal(requests[1].url, '/api/search?q=k8s&limit=20');
+  await respond(1);
+  assert.match(document.body.textContent, /Kubernetes guide/);
+  act(() => Simulate.keyDown(input(), { key: 'Enter' }));
+  await advance(t);
+  assert.match(requests[2].url, /discovery\/search.*semantic=1/);
+  await respond(2);
+  assert.equal(requests.length, 3);
+  assert.match(document.body.textContent, /Kubernetes guide/);
+});
+
+test('composed Chinese can reach Life, obsolete lookups cannot overwrite a filtered search', async t => {
+  enableDiscovery(t);
+  type('盐'); await advance(t);
+  assert.doesNotMatch(document.body.textContent, /No matches/);
+  act(() => Simulate.compositionStart(input())); type('盐湖'); await advance(t);
+  assert.equal(requests.length, 0);
+  type('盐湖城'); act(() => Simulate.compositionEnd(input())); await advance(t);
+  await act(async () => requests[0].resolve(Response.json({ suggestions: [] })));
+  assert.equal(new URL(requests[1].url, 'http://localhost').searchParams.get('q'), '盐湖城');
+  await respond(1, [{ ...fixture, title:'Travel journal', source:'Life', sourceRequiresLogin:true }]);
+  assert.match(document.body.textContent, /Sign in to read/);
+  click(tab('Projects')); await advance(t); await respond(2, [], false);
+  assert.match(requests[3].url, /source=project/);
+  click(tab('Articles')); await advance(t);
+  assert.ok(requests[3].signal.aborted);
+  await respond(4); await respond(3, []);
+  assert.match(document.body.textContent, /Kubernetes guide/);
+  assert.equal(requests.length, 5);
+});
+
+test('mixed results survive title suggestions, and a complete empty lookup or 429 never triggers a second request', async t => {
+  enableDiscovery(t);
+  type('kafka'); await advance(t);
+  await act(async () => requests[0].resolve(Response.json({
+    suggestions: [{ kind: 'blog', id: '1', text: 'Kafka', url: fixture.url }],
+    results: [{ ...fixture, title: 'Kafka' }, { ...fixture, source: 'Resume', title: 'Distributed systems engineer' }], total: 2,
+  })));
+  assert.equal(requests.length, 1);
+  assert.equal(document.querySelectorAll('[data-testid="search-result"]').length, 2);
+  assert.equal(document.querySelector('[data-testid="search-result"] h3').textContent, 'Kafka');
+  type('nonesuch'); await advance(t); await respond(1, []);
+  assert.match(document.body.textContent, /No matches/);
+  type('k8s'); await advance(t);
+  await act(async () => requests[2].resolve(new Response(null,{status:429})));
+  assert.equal(requests.length, 3);
+  assert.ok(button('Try again'));
+});
+
 test('records a search open once, not each input change', () => {
   type('kafka'); type('kafka pipeline');
   assert.deepEqual(widgetEvents, [['search']]);

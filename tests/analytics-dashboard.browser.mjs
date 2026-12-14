@@ -41,6 +41,15 @@ try {
     });
     await page.goto(origin+"/analytics",{waitUntil:"domcontentloaded"});
     const button = name=>page.getByRole("button",{name,exact:true});
+    const launcher=page.locator("#__chat_widget_root .launch-button");
+    async function checkLauncher() {
+      const box=await launcher.boundingBox();
+      const label=await launcher.locator(".cw-launch-name").boundingBox();
+      assert.ok(box.width>box.height*2 && box.height===(width<768?52:62), "same horizontal launcher as home: "+JSON.stringify(box));
+      assert.ok(label.width>30 && label.height>10 && box.x>=0 && box.x+box.width<=width, "visible Mr.Pot name and button");
+    }
+    await launcher.waitFor();
+    await checkLauncher();
     const dashboard=page.getByRole("region",{name:"Visitor analytics",exact:true});
     const country=dashboard.getByRole("region",{name:"Top countries"});
     const plot=dashboard.getByRole("slider");
@@ -91,6 +100,9 @@ try {
     await button("Retry").click();
     await dashboard.locator("dd").last().getByText("7",{exact:true}).waitFor();
     assert.equal(await dashboard.getByRole("alert").count(),0);
+    await launcher.click();
+    await button("Minimize chat").click();
+    await checkLauncher();
     assert.ok(reads.every(([,mode])=>mode==="metro50"));
     assert.deepEqual(errors,[]);
     console.log({width,reads,errors});

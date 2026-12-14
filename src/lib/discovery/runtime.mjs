@@ -17,9 +17,9 @@ export function discoveryRuntime() {
   const reviews = preview ? memoryReviews() : supabaseReviews(createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { persistSession: false, autoRefreshToken: false } }));
   const loadCatalog = createCatalogLoader();
-  const service = createDiscoveryService({ store, provider, loadCatalog, secondarySearch: async q => {
-    const payload = await rankedSearch({ q, limit: 20 }, { fetchImpl: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(2500) }) });
-    return payload.results.filter(item => ['Resume', 'Life'].includes(item.source));
+  const service = createDiscoveryService({ store, provider, loadCatalog, secondarySearch: async (q, source) => {
+    const payload = await rankedSearch({ q, source, limit: 20 });
+    return payload.results;
   } });
   globalThis[KEY] = { store, provider, reviews, loadCatalog, service, preview,
     moderate: createModerator({ store, provider, reviews }) };
