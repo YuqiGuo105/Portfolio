@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { globeDrift } from "./helpers/globeDrift.mjs";
 import { visitorAreas } from "../src/lib/server/visitorAreas.mjs";
 const { webkit } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const baseline = process.argv.includes("--baseline");
@@ -105,6 +106,7 @@ try {
   }
   const screenshot = phase => frame.screenshot({scale:"css",path:"/tmp/home-globe-"+(baseline?"deployed":"local")+"-"+width+"-"+phase+".png"});
   assert.ok(await rendered(canvas),"visible WebGL globe");
+  assert.ok(await globeDrift(frame.locator(".pin-layer")) > 0.5, "initial view rotates without interaction");
   await screenshot("start");
   console.log({width,box,textures,reads,tiles:tiles.length,errors});
   assert.ok(textures.some(([p,s]) => p.includes(mobile?'2k':'4k') && s===200));
@@ -153,6 +155,11 @@ try {
     await page.waitForTimeout(650);
     assert.notEqual(await pinCount(),after);
     assert.ok(Math.abs((await canvas.boundingBox()).y - box.y)<2,"zoom must not scroll the page");
+    const pins = frame.locator(".pin-layer");
+    await page.waitForTimeout(500);
+    assert.ok(await globeDrift(pins, 350) < 0.3, "rotation pauses during interaction");
+    await page.waitForTimeout(1200);
+    assert.ok(await globeDrift(pins) > 0.5, "idle rotation resumes after zoom");
     await frame.getByRole('button',{name:'Reset globe view'}).click();
     await page.waitForTimeout(750);
     await frame.getByRole('button',{name:"Expand globe"}).click();

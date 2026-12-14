@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera, Vector3, Ray, Sphere } from "three";
-import { fitAltitude, zoomAround, wheelFactor } from "../src/lib/globeMotion.mjs";
+import { bindGlobeMotion, fitAltitude, zoomAround, wheelFactor } from "../src/lib/globeMotion.mjs";
 import { pinPoints } from "../src/lib/globePinLayer.mjs";
 import { loadWorld, projectMarkers, MARKER_LIMIT, minimumViewAltitude, cellPixels } from "../src/lib/globePins.mjs";
 import { visitorAreas } from "../src/lib/server/visitorAreas.mjs";
@@ -38,6 +38,67 @@ test("wheel deltas are normalized, bounded and reversible", () => {
   assert.equal(wheelFactor(3, 1, false, 500), wheelFactor(48, 0, false, 500));
   assert.ok(wheelFactor(-5000, 0, true, 600) > 0.65);
   assert.ok(Math.abs(wheelFactor(-30,0,false,400)*wheelFactor(30,0,false,400)-1) < 1e-9);
+});
+
+test("idle rotation follows the last interaction, visibility and motion preference", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controls = Object.assign(new EventTarget(), { touches: {} });
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  const reduced = Object.assign(new EventTarget(), { matches: false });
+  const canvas = new EventTarget();
+  const noop = () => {};
+  let pov, nextFrame;
+  const globe = {
+    controls: () => controls, camera: () => ({ fov: 50 }),
+    renderer: () => ({ domElement: canvas }),
+    pointOfView: value => value ? (pov = value) : pov,
+    pauseAnimation: noop, resumeAnimation: noop,
+  };
+  const globals = { document, window: { matchMedia: () => reduced },
+    requestAnimationFrame: fn => { nextFrame = fn; }, cancelAnimationFrame: noop };
+  Object.assign(globalThis, globals);
+  t.after(() => { for (const name of Object.keys(globals)) delete globalThis[name]; });
+  const motion = bindGlobeMotion(globe, { onMove: noop, onSettle: noop, onInteract: noop });
+  const tick = ms => t.mock.timers.tick(ms);
+  motion.ready();
+  tick(900);
+  assert.equal(controls.autoRotate, true);
+  const speed = controls.autoRotateSpeed;
+  controls.dispatchEvent(new Event("start"));
+  controls.dispatchEvent(new Event("end"));
+  tick(1900);
+  controls.dispatchEvent(new Event("start"));
+  tick(2500);
+  assert.equal(controls.autoRotate, false, "holding a drag cancels the previous timer");
+  controls.dispatchEvent(new Event("end"));
+  tick(1999);
+  assert.equal(controls.autoRotate, false);
+  tick(1);
+  assert.equal(controls.autoRotate, true);
+
+  motion.fly({ lat: 30, lng: 40, altitude: 0.22 }, 0);
+  nextFrame(performance.now());
+  assert.equal(controls.autoRotate, false);
+  tick(2000);
+  assert.equal(controls.autoRotate, true);
+  assert.ok(controls.autoRotateSpeed > 0 && controls.autoRotateSpeed < speed);
+  assert.equal(pov.lng, 40);
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(controls.autoRotate, false);
+  reduced.matches = true;
+  reduced.dispatchEvent(new Event("change"));
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(controls.autoRotate, false);
+  reduced.matches = false;
+  reduced.dispatchEvent(new Event("change"));
+  assert.equal(controls.autoRotate, true);
+  motion.reset();
+  nextFrame(performance.now() + 500);
+  motion.dispose();
+  tick(3000);
+  assert.equal(controls.autoRotate, false);
 });
 
 test("metro projection retains real weights and checks truncation before filtering", () => {

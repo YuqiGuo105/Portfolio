@@ -4,6 +4,7 @@ import { minimumViewAltitude } from "./globePins.mjs";
 const RAD = Math.PI / 180;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const sphereRadius = 100;
+const IDLE_ROTATION_MS = 2000;
 
 // Match the deployed homepage camera. Only pull back on narrow screens where
 // a perspective sphere would reach the edges (radius = tan(asin(1 / distance))).
@@ -45,18 +46,32 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const home = { lat: 15, lng: 0, altitude: 2.2 };
   let frame, resumeTimer, settleTimer, pinch, target, anchor, activeFlight;
-  let inView = true, paused = false, atHome = true, lastTime;
+  let inView = true, paused = false, atHome = true, idle = false, lastTime;
   let imageryFloor = DEFAULT_MIN_ALTITUDE, areaFloor = 0;
   const updateFloor = () => {
     controls.minDistance = sphereRadius * (1 + Math.max(imageryFloor, areaFloor));
   };
   const limit = a => clamp(a, controls.minDistance / sphereRadius - 1, home.altitude * 1.35);
   const current = () => globe.pointOfView();
+  const syncRotation = () => {
+    controls.autoRotate = idle && !paused && !reduced.matches;
+    // Keep close-ups drifting at about the same screen speed as the world view.
+    if (controls.autoRotate) controls.autoRotateSpeed = 0.55 * Math.min(1, current().altitude / 2.2);
+  };
+  const scheduleRotation = (delay = IDLE_ROTATION_MS) => {
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => {
+      resumeTimer = null;
+      idle = true;
+      syncRotation();
+    }, delay);
+  };
   const stop = () => {
     cancelAnimationFrame(frame);
     clearTimeout(resumeTimer);
     clearTimeout(settleTimer);
     activeFlight = null;
+    idle = false;
     controls.autoRotate = false;
     target = null;
   };
@@ -65,15 +80,10 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
     atHome = false;
     onInteract();
   };
-  const resume = () => {
-    controls.autoRotate = !reduced.matches && current().altitude >= home.altitude * 0.88;
-    controls.autoRotateSpeed = 0.45;
-  };
   const settle = () => {
-    clearTimeout(resumeTimer);
     clearTimeout(settleTimer);
     settleTimer = setTimeout(onSettle, 150);
-    resumeTimer = setTimeout(resume, 5500);
+    scheduleRotation();
   };
   const resize = (w, h) => {
     if (w < 2 || h < 2) return;
@@ -86,6 +96,7 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
     // Preserve the framing of a rotated world view through portrait/landscape changes.
     if (atHome || Math.abs(pov.altitude - before) < 0.001) globe.pointOfView({ ...pov, altitude: home.altitude });
     else if (pov.altitude < areaFloor) globe.pointOfView({ ...pov, altitude: areaFloor });
+    syncRotation();
   };
   const zoomFrame = time => {
     const pov = current();
@@ -122,7 +133,10 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
   const distance = (a,b) => Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
   const touch = event => {
     if (event.touches.length !== 2) {
-      if (pinch) { pinch = null; settle(); }
+      if (pinch) {
+        pinch = null;
+        if (!event.touches.length) settle();
+      }
       return;
     }
     event.preventDefault();
@@ -149,7 +163,7 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
       else {
         activeFlight = null;
         onSettle();
-        if (atHome) settle();
+        scheduleRotation();
       }
     };
     activeFlight = move;
@@ -162,6 +176,7 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
     const next = !inView || document.hidden;
     if (next === paused) return;
     paused = next;
+    syncRotation();
     if (paused) globe.pauseAnimation();
     else { globe.resumeAnimation(); onSettle(); }
   };
@@ -188,21 +203,20 @@ export function bindGlobeMotion(globe, { onMove, onInteract, onSettle }) {
   const gestures = ["gesturestart", "gesturechange", "gestureend"];
   touches.forEach(type => canvas.addEventListener(type, touch, { passive: false }));
   gestures.forEach(type => canvas.addEventListener(type, prevent, { passive: false }));
-  const preference = () => { if (reduced.matches) controls.autoRotate = false; };
-  reduced.addEventListener("change", preference);
+  reduced.addEventListener("change", syncRotation);
   return {
     resize, zoom, fly,
     setImageryFloor(value) { imageryFloor = value; updateFloor(); },
     get zooming() { return target != null || Boolean(pinch || activeFlight); },
     reset() { fly(home, 490); atHome = true; },
     ready() {
-      if (atHome && !activeFlight && !resumeTimer) resumeTimer = setTimeout(resume, 900);
+      if (atHome && !idle && !activeFlight && !resumeTimer) scheduleRotation(900);
     },
     dispose() {
       stop();
       observer?.disconnect();
       document.removeEventListener("visibilitychange", visibility);
-      reduced.removeEventListener("change", preference);
+      reduced.removeEventListener("change", syncRotation);
       controls.removeEventListener("start", start);
       controls.removeEventListener("change", change);
       controls.removeEventListener("end", settle);

@@ -943,12 +943,11 @@ const RotatingGlobe = ({
     layerRef.current?.resize(size.w, size.h);
     motionRef.current?.resize(size.w, size.h);
   }, [size]);
-  const pinsReady = !apiBaseClean || normalizedPins.length > 0 || initialServerPinsReady;
   useEffect(() => {
-    if (ready && pinsReady) motionRef.current?.ready();
-  }, [ready, pinsReady]);
-  useEffect(() => {
-    if (ready) syncTileLayer(true);
+    if (!ready) return;
+    // A slow marker request must not keep the rendered globe stationary.
+    motionRef.current?.ready();
+    syncTileLayer(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
