@@ -127,6 +127,38 @@ test('records a search open once, not each input change', () => {
   assert.deepEqual(widgetEvents, [['search']]);
 });
 
+test('a topic runs the real search, highlights once and lets the keyboard return to the input', async t => {
+  enableDiscovery(t);
+  click(button('Kubernetes')); await advance(t);
+  assert.equal(input().value, 'Kubernetes');
+  assert.match(requests[0].url, /suggest\?q=Kubernetes/);
+  await respond(0, [{ ...fixture, tags: 'Kubernetes, Docker', description: 'Kubernetes in production' }, { ...fixture, id: '2' }]);
+  const rows = document.querySelectorAll('[data-testid="search-result"]');
+  assert.equal(rows[0].querySelectorAll('mark').length, 1);
+  assert.equal(rows[0].querySelector('h3 mark').textContent, 'Kubernetes');
+  for (const [key, target] of [['ArrowDown', rows[0]], ['ArrowDown', rows[1]], ['ArrowUp', rows[0]], ['ArrowUp', input()]]) {
+    act(() => Simulate.keyDown(document.activeElement, { key }));
+    assert.equal(document.activeElement, target);
+  }
+});
+
+test('search highlighting handles full-width abbreviations and treats punctuation literally', async t => {
+  type('Ｋ８Ｓ'); await advance(t); await respond(0);
+  assert.equal(document.querySelector('h3 mark').textContent, 'Kubernetes');
+  type('C++'); await advance(t); await respond(1, [{ ...fixture, title: 'C++ notes' }]);
+  assert.equal(document.querySelector('h3 mark').textContent, 'C++');
+});
+
+test('submitting the current query keeps usable matches while detailed results load', async t => {
+  enableDiscovery(t);
+  type('docker'); await advance(t); await respond(0);
+  click(button('Search all content')); await advance(t);
+  assert.equal(document.querySelector('[role="tabpanel"]').getAttribute('aria-busy'), 'true');
+  assert.ok(document.querySelector('[data-testid="search-result"]'));
+  await respond(1, [{ ...fixture, title: 'Docker article' }]);
+  assert.equal(document.querySelector('h3').textContent, 'Docker article');
+});
+
 test('debounces, aborts obsolete requests and ignores late responses', async t => {
   type('old'); await advance(t);
   type('k8s'); assert.equal(requests[0].signal.aborted, true);
