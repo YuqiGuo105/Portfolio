@@ -1,9 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { frameTourTarget, collectTourDiscoveries } from '../src/lib/tourScene.mjs'
+import { frameTourTarget, collectTourDiscoveries, chooseTourDiscovery } from '../src/lib/tourScene.mjs'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
+
+test('AI guides can find the fourth project, without choosing the first unrelated card', () => {
+    const dom = new JSDOM('<section>' + ['JavaScript', 'Database', 'TalkNest', 'Kafka ingestion']
+        .map((title, i) => '<a href="/work-single/' + i + '"><h3>' + title + '</h3></a>').join('') + '</section>')
+    const section = dom.window.document.querySelector('section')
+    assert.equal(collectTourDiscoveries(section, 'https://www.yuqi.site').length, 3)
+    const items = collectTourDiscoveries(section, 'https://www.yuqi.site', 60)
+    assert.equal(chooseTourDiscovery(items, '带我看看 Kafka 项目')?.href, '/work-single/3')
+    assert.equal(chooseTourDiscovery(items, 'Java project'), null)
+    assert.equal(chooseTourDiscovery(items, 'show projects'), null)
+    assert.equal(chooseTourDiscovery(items, 'Kafka or TalkNest?'), null)
+    assert.equal(chooseTourDiscovery(items, '', [{url: '/work-single/2'}])?.title, 'TalkNest')
+    assert.equal(chooseTourDiscovery(items, '', [
+        {url: 'https://other.test/work-single/2'}, {url: '/work-single/3', sourceRequiresLogin: true},
+    ]), null)
+    dom.window.close()
+})
 
 test('scene framing keeps target above the dock and within a mobile viewport', () => {
     const frame = frameTourTarget({ left: -30, top: 70, width: 600, height: 2000 }, 390, 844, 550)

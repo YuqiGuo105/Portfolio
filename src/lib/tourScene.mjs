@@ -49,7 +49,7 @@ export function placeTourPet({ target, dock, viewport, pet }) {
 }
 
 // Only expose links already present in this public section, never invent evidence.
-export function collectTourDiscoveries(section, origin) {
+export function collectTourDiscoveries(section, origin, limit = 3) {
     if (!section) return []
     const seen = new Set()
     const results = []
@@ -57,7 +57,7 @@ export function collectTourDiscoveries(section, origin) {
         let url
         try { url = new URL(link.getAttribute('href'), origin) } catch { continue }
         if (url.origin !== origin || !/^\/(work-single|blog-single|life-blog)\//.test(url.pathname)) continue
-        if (seen.has(url.pathname) || link.closest('[aria-hidden="true"]')) continue
+        if (seen.has(url.pathname) || link.closest('[aria-hidden="true"], [hidden], [inert]')) continue
         const item = link.closest('.archive-item') || link
         const title = (item.querySelector('h3, h4')?.textContent || link.querySelector('img')?.alt || '').trim()
         if (!title) continue
@@ -65,7 +65,40 @@ export function collectTourDiscoveries(section, origin) {
         results.push({ href: url.pathname, title: title.slice(0, 160),
             excerpt: (item.querySelector('p')?.textContent || Array.from(item.querySelectorAll('.proj-tech-tag')).map(tag => tag.textContent.trim()).join(' / ')).trim().slice(0, 300),
             image: item.querySelector('img')?.currentSrc || item.querySelector('img')?.src || '', element: item })
-        if (results.length === 3) break
+        if (results.length === limit) break
     }
     return results
+}
+
+const generic = new Set('the and for with this that from which about what where show tell can guide tour web his her you your yuqi site portfolio page blog blogs article articles projects project'.split(' '))
+const topicWords = text => new Set((text.toLowerCase().match(/[a-z0-9]+(?:[.+#-][a-z0-9]+)*/g) || [])
+    .filter(word => (word.length >= 3 || word === 'ai') && !generic.has(word)))
+
+// A plan may rank links, never add one. A tie or no signal leaves the section in focus.
+export function chooseTourDiscovery(items, question = '', sources = []) {
+    const query = question.toLowerCase()
+    const words = topicWords(query)
+    const cited = new Set()
+    for (const source of sources) {
+        if (source?.sourceRequiresLogin || !source?.url) continue
+        try {
+            const url = new URL(source.url, 'https://www.yuqi.site')
+            if (['https://www.yuqi.site', 'https://yuqi.site'].includes(url.origin)) cited.add(url.pathname)
+        } catch {}
+    }
+    let best = null, high = 0
+    for (const item of items) {
+        const title = item.title.toLowerCase()
+        const titleWords = topicWords(title)
+        const extra = topicWords(item.excerpt || '')
+        let score = cited.has(item.href) ? 3 : 0
+        if (/\p{Script=Han}/u.test(title) && title.length > 1 && query.includes(title)) score += 10
+        for (const word of words) {
+            if (titleWords.has(word)) score += 5
+            else if (extra.has(word)) score += 1
+        }
+        if (score > high) { high = score; best = item }
+        else if (score === high) best = null
+    }
+    return best
 }

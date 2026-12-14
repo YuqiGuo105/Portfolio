@@ -1,4 +1,5 @@
 import { SITE_SECTIONS } from "./siteGuide.mjs"
+import { chooseTourDiscovery, collectTourDiscoveries } from "./tourScene.mjs"
 
 const PENDING_GUIDE_KEY = "__pending_web_guide_v1"
 
@@ -37,12 +38,12 @@ export function normalizeWebGuidePlan(raw) {
 
   for (const candidate of Array.isArray(raw.steps) ? raw.steps : []) {
     const targetKey = cleanText(candidate?.targetKey, 64)
+    if (!Object.hasOwn(GUIDE_TARGETS, targetKey) || seen.has(targetKey)) continue
     const target = GUIDE_TARGETS[targetKey]
-    if (!target || seen.has(targetKey)) continue
-    seen.add(targetKey)
     const title = cleanText(candidate?.title || candidate?.card?.title, 100)
     const content = cleanText(candidate?.content || candidate?.card?.content, 360)
     if (!title || !content) continue
+    seen.add(targetKey)
     steps.push({
       id: cleanText(candidate?.id, 80) || targetKey.replace(/\./g, "-"),
       targetKey,
@@ -75,7 +76,7 @@ export function normalizeWebGuidePlan(raw) {
   }
 }
 
-export function applyWebGuidePlan(rawPlan, { start = false } = {}) {
+export function applyWebGuidePlan(rawPlan, { start = false, question = "", sources = [] } = {}) {
   if (typeof window === "undefined") return false
   const plan = normalizeWebGuidePlan(rawPlan)
   if (!plan) {
@@ -92,6 +93,14 @@ export function applyWebGuidePlan(rawPlan, { start = false } = {}) {
     return true
   }
 
+  // Resolve against the current page only. Never put the question or excerpts in the event or redirect.
+  if (start) {
+    for (const step of plan.steps) {
+      const section = document.getElementById(step.targetId)?.closest("section")
+      const items = collectTourDiscoveries(section, window.location.origin, 60)
+      step.focusPath = chooseTourDiscovery(items, question, sources)?.href || null
+    }
+  }
   window.dispatchEvent(new CustomEvent("cw:guide:highlights", { detail: plan }))
   if (start) {
     window.dispatchEvent(new CustomEvent("cw:site-tour:dynamic", { detail: plan }))

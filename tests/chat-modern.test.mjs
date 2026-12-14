@@ -40,6 +40,9 @@ test('small text and links meet contrast in both themes', () => {
         assert.ok(contrast(vars[`--cwm-${text}`], vars[`--cwm-${surface}`]) >= 4.5, `${selector}: ${text}/${surface}`);
       }
     }
+    for (const surface of ['match-fill', 'match-hover', 'raised']) {
+      assert.ok(contrast(vars['--cwm-match-ink'], vars[`--cwm-${surface}`]) >= 4.5, `${selector}: keyword/${surface}`);
+    }
   }
 });
 

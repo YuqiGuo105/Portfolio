@@ -1,15 +1,16 @@
 "use client"
 
 import { createPortal } from "react-dom"
-import { useState, useEffect, useRef, useCallback, Fragment } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react"
 import { trackWidget } from '../lib/widgetTelemetry'
-import { Minus, ArrowUp, ArrowUpRight, Loader2, ChevronDown, Check, Zap, Brain, Square } from "lucide-react"
+import { Minus, ArrowUp, ArrowUpRight, LocateFixed, Loader2, ChevronDown, Check, Zap, Brain, Square } from "lucide-react"
 import { supabase } from "../supabase/supabaseClient" // <-- adjust if your path differs
 import { useRouter } from "next/router"
 import LogInDialog from "../components/LogInDialog"
 import MarkdownMessage from "./chat/AnswerMarkdown"
 import AnswerFooter from "./chat/AnswerFooter"
 import AnswerProgress from "./chat/AnswerProgress"
+import { answerDestinations, clearPageTarget, focusAnswerSection, locatePageTerm, matchPageAnswer, readPageText, resumeAnswerSection } from "../lib/chatPageMatches.mjs"
 import AttachmentChip from "./chat/AttachmentChip"
 import ResearchSteps from "./chat/ResearchSteps"
 import { researchRecord, runSteps, runTotals } from "../lib/chatRunSummary.mjs"
@@ -61,44 +62,17 @@ function extractPageContext(routerPathname) {
   if (typeof window === "undefined" || !isAllowedHost()) return null
 
   const pageTitle = document.title || routerPathname
-  let text = ""
-
-  // Generic extraction: main/article/.content, skip nav/footer/chat
-  const main =
-    document.querySelector("main") ||
-    document.querySelector("article") ||
-    document.querySelector(".content") ||
-    document.body
-  const clone = main.cloneNode(true)
-  clone.querySelectorAll("nav,footer,script,style,header,.bot-container").forEach(n => n.remove())
-  text = clone.innerText
-
-  // Pre-process: collapse whitespace, deduplicate lines, cap at 1500 chars
-  const seen = new Set()
-  text = text
-    .split(/[\n\r]+/)
-    .map(l => l.replace(/\s+/g, " ").trim())
-    .filter(l => l.length > 10 && !seen.has(l) && seen.add(l))
-    .join("\n")
-    .slice(0, 1500)
+  const text = readPageText()
 
   if (!text) return null
 
   return {
     url: window.location.href,
+    scrollY: window.scrollY,
     pagePattern: routerPathname,  // e.g. "/work-single/[id]" — stable across all work-single pages
     text,
     pageTitle,
   }
-}
-
-/**
- * Detect if text is primarily CJK (Chinese/Japanese/Korean).
- */
-function isCJKText(text) {
-  if (!text) return false
-  const cjkChars = (text.match(/[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/g) || []).length
-  return cjkChars > text.length * 0.3
 }
 
 /**
@@ -182,288 +156,6 @@ function parseKeywordsEN(text) {
   }
   
   return { cleanedText, keywords }
-}
-
-/**
- * Find sentences from pageText that appear (or closely match) in responseText.
- * Returns array of { phrase, context } for highlighting.
- * Works for both English and Chinese/CJK languages.
- * Also matches proper nouns (names, companies) for cross-language scenarios.
- */
-function findPageMatches(responseText, pageText, question) {
-  if (!responseText || !pageText) return []
-  const resp = responseText.toLowerCase()
-  const qLower = (question || "").toLowerCase()
-  
-  const matches = []
-  const seen = new Set()
-  
-  // Meta/profile terms that are not useful keywords to highlight
-  // These are site navigation, user profile info, or generic structural terms
-  const FILTER_TERMS = new Set([
-    "yuqi", "guo", "yuqi guo",  // User name (customizable per site)
-    "about", "contact", "home", "portfolio", "projects", "blog", "work", "life", "experience",
-    "page", "site", "profile", "section", "menu", "navigation", "footer", "header",
-    "education", "background", "resume", "cv", "linkedin", "github"
-  ])
-  
-  // 1. Extract proper nouns from pageText (names, companies, etc.)
-  // These are language-agnostic and should match across translations
-  // Skip nouns that appear in the question or are meta/profile terms
-  const properNouns = pageText.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b/g) || []
-  const uniqueNouns = [...new Set(properNouns.filter(n => n.length >= 4))]
-  
-  for (const noun of uniqueNouns) {
-    const nounLower = noun.toLowerCase()
-    
-    // Skip if filtered meta term
-    if (FILTER_TERMS.has(nounLower)) continue
-    
-    // Skip if the noun (or any part of it) appears in the question
-    const nounParts = nounLower.split(/\s+/)
-    const inQuestion = nounParts.some(part => part.length >= 3 && qLower.includes(part))
-    if (inQuestion) continue
-    
-    if (resp.includes(nounLower) && !seen.has(nounLower)) {
-      // Find context sentence containing this noun
-      const sentences = pageText.split(/[.。!！?？\n]+/).filter(s => s.includes(noun))
-      const context = sentences[0]?.trim() || noun
-      matches.push({ phrase: noun, context })
-      seen.add(nounLower)
-    }
-  }
-  
-  // 2. Split pageText into sentences for substring matching
-  // Determine min match length per sentence based on its own language, not the response
-  const sentences = pageText
-    .split(/[.。!！?？\n]+/)
-    .map(s => s.trim())
-    .filter(s => s.length >= 4)
-
-  for (const sentence of sentences) {
-    const sentenceIsCJK = isCJKText(sentence)
-    const MIN_MATCH = sentenceIsCJK ? 3 : 15
-    const MAX_MATCH = sentenceIsCJK ? 30 : 80
-    const lower = sentence.toLowerCase()
-    
-    for (let len = Math.min(lower.length, MAX_MATCH); len >= MIN_MATCH; len--) {
-      let found = false
-      for (let start = 0; start <= lower.length - len; start++) {
-        const fragment = lower.slice(start, start + len)
-        // For non-CJK fragments, require word boundary (no partial word matches like "ing")
-        if (!sentenceIsCJK && !/^[a-z]/.test(fragment.charAt(0) === ' ' ? fragment.charAt(1) : fragment.charAt(0))) continue
-        if (!sentenceIsCJK && fragment.length < 15) continue  // Hard floor for English fragments
-        if (resp.includes(fragment) && !seen.has(fragment)) {
-          matches.push({ phrase: sentence.slice(start, start + len), context: sentence })
-          seen.add(fragment)
-          found = true
-          break
-        }
-      }
-      if (found) break
-    }
-  }
-  
-  return matches.slice(0, 5)
-}
-
-/**
- * Highlight matching phrases on the actual webpage (outside the chat widget).
- * Wraps matching text in <mark class="cw-page-highlight"> and exposes helpers so
- * chat-side keyword clicks can jump to the corresponding page highlight.
- * Highlights persist until explicitly cleaned up.
- */
-function highlightPageContent(matches) {
-  if (!matches?.length || typeof document === "undefined") {
-    return {
-      cleanup: () => {},
-      scrollToPhrase: () => false,
-      hasHighlights: false,
-    }
-  }
-  
-  const highlightedNodes = []
-  const phraseToMarks = new Map()
-  const phraseToContext = new Map() // Store context for each phrase
-  const main = document.querySelector("main") || document.querySelector("article") || document.body
-  
-  // Build phrase -> context lookup
-  for (const { phrase, context } of matches) {
-    phraseToContext.set(phrase.toLowerCase(), context)
-  }
-  
-  // Skip chat widget container
-  const chatContainer = document.querySelector(".bot-container, .launch-button")
-  
-  // Walk text nodes in main content
-  const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => {
-      // Skip nodes inside chat widget
-      if (chatContainer?.contains(node)) return NodeFilter.FILTER_REJECT
-      // Skip script/style/nav/footer
-      const parent = node.parentElement
-      if (parent?.closest("script, style, nav, footer, .bot-container")) return NodeFilter.FILTER_REJECT
-      return NodeFilter.FILTER_ACCEPT
-    }
-  })
-
-  const nodesToReplace = []
-  let textNode
-  while ((textNode = walker.nextNode())) {
-    for (const { phrase } of matches) {
-      const idx = textNode.textContent.toLowerCase().indexOf(phrase.toLowerCase())
-      if (idx >= 0) {
-        nodesToReplace.push({ node: textNode, phrase, idx })
-        break // One match per text node
-      }
-    }
-  }
-
-  let firstMark = null
-  for (const { node, phrase, idx } of nodesToReplace) {
-    const parent = node.parentNode
-    if (!parent) continue
-    
-    const before = document.createTextNode(node.textContent.slice(0, idx))
-    const mark = document.createElement("mark")
-    mark.className = "cw-page-highlight"
-    mark.dataset.cwPhrase = phrase
-    mark.dataset.cwContext = phraseToContext.get(phrase.toLowerCase()) || phrase
-    mark.textContent = node.textContent.slice(idx, idx + phrase.length)
-    const after = document.createTextNode(node.textContent.slice(idx + phrase.length))
-    
-    parent.replaceChild(after, node)
-    parent.insertBefore(mark, after)
-    parent.insertBefore(before, mark)
-    
-    highlightedNodes.push({ mark, before, after, originalText: node.textContent, parent })
-
-    const phraseKey = phrase.toLowerCase()
-    const existing = phraseToMarks.get(phraseKey) || []
-    existing.push(mark)
-    phraseToMarks.set(phraseKey, existing)
-
-    if (!firstMark) firstMark = mark
-  }
-
-  const pulseMark = (mark) => {
-    if (!mark) return false
-    mark.classList.remove("cw-page-highlight-pulse")
-    void mark.offsetWidth
-    mark.classList.add("cw-page-highlight-pulse")
-    mark.scrollIntoView({ behavior: "smooth", block: "center" })
-    return true
-  }
-
-  // Scroll to first highlighted element with smooth animation
-  if (firstMark) {
-    setTimeout(() => {
-      pulseMark(firstMark)
-    }, 300)
-  }
-
-  // Create Wikipedia-style popup for page highlights
-  let activePopup = null
-  const removePopup = () => {
-    if (activePopup) {
-      activePopup.remove()
-      activePopup = null
-    }
-  }
-
-  const showPagePopup = (mark) => {
-    removePopup()
-    const phrase = mark.dataset.cwPhrase || ""
-    const context = mark.dataset.cwContext || phrase
-    const isCJK = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/.test(context)
-    
-    const rect = mark.getBoundingClientRect()
-    const popup = document.createElement("div")
-    popup.className = "cw-page-highlight-popup"
-    popup.innerHTML = `
-      <div class="cw-php-content">
-        <div class="cw-php-term">${phrase}</div>
-        <div class="cw-php-context">${context}</div>
-      </div>
-    `
-    
-    // Position popup (appears below the highlight like Wikipedia)
-    const safeX = Math.min(Math.max(10, rect.left), window.innerWidth - 320)
-    const safeY = rect.bottom + 8 > window.innerHeight - 150 
-      ? rect.top - 120 
-      : rect.bottom + 8
-    popup.style.cssText = `position:fixed;left:${safeX}px;top:${safeY}px;z-index:2147483647;`
-    
-    document.body.appendChild(popup)
-    activePopup = popup
-    
-    // Close on outside click
-    const closeOnOutside = (e) => {
-      if (!popup.contains(e.target) && e.target !== mark) {
-        removePopup()
-        document.removeEventListener("click", closeOnOutside)
-      }
-    }
-    setTimeout(() => document.addEventListener("click", closeOnOutside), 10)
-  }
-
-  // Add click handlers to all marks
-  const markClickHandlers = new Map()
-  for (const { mark } of highlightedNodes) {
-    const handler = (e) => {
-      e.stopPropagation()
-      showPagePopup(mark)
-    }
-    mark.addEventListener("click", handler)
-    mark.style.cursor = "pointer"
-    markClickHandlers.set(mark, handler)
-  }
-
-  console.log("[PageAwareness] Highlighted", highlightedNodes.length, "elements on page")
-
-  return {
-    hasHighlights: highlightedNodes.length > 0,
-    scrollToPhrase: (phrase) => {
-      const phraseKey = String(phrase || "").toLowerCase()
-      const candidates = phraseToMarks.get(phraseKey) || []
-      if (candidates.length > 0) return pulseMark(candidates[0])
-
-      for (const [key, marks] of phraseToMarks.entries()) {
-        if (phraseKey.includes(key) || key.includes(phraseKey)) {
-          return pulseMark(marks[0])
-        }
-      }
-      return false
-    },
-    cleanup: () => {
-      // Remove any active popup
-      removePopup()
-      
-      // Remove click handlers from all marks
-      for (const [mark, handler] of markClickHandlers.entries()) {
-        try {
-          mark.removeEventListener("click", handler)
-        } catch {}
-      }
-      markClickHandlers.clear()
-      
-      // Restore original text nodes
-      for (const { mark, before, after, originalText, parent } of highlightedNodes) {
-        try {
-          if (!mark.parentNode) continue
-          const textNode = document.createTextNode(originalText)
-          // Safe cleanup: only replace nodes still attached to this parent
-          if (before.parentNode === parent) parent.replaceChild(textNode, before)
-          else parent.insertBefore(textNode, mark)
-          mark.remove()
-          if (after.parentNode === parent) after.remove()
-        } catch (e) {
-          // DOM may have changed (React re-render), skip gracefully
-          console.warn("[PageAwareness] cleanup skip:", e.message)
-        }
-      }
-    },
-  }
 }
 
 /* ───────── linkify plain URLs ───────── */
@@ -661,173 +353,6 @@ function safeShort(s, max) {
   return compactText(String(s ?? ""), max).replace(/\s+/g, " ").trim()
 }
 
-
-
-/**
- * Wraps MarkdownMessage and highlights phrases that matched page content.
- * Only rendered when pageMatches is non-empty (i.e. backend confirmed page relevance).
- */
-function HighlightedMarkdown({ content, streaming, pageMatches, keywordsEN = {}, onPhraseClick }) {
-  const rootRef = useRef(null)
-
-  useEffect(() => {
-    if (!rootRef.current || !pageMatches?.length || streaming) return
-
-    // Walk text nodes and wrap matched phrases in <mark class="cw-page-ref">
-    const walker = document.createTreeWalker(rootRef.current, NodeFilter.SHOW_TEXT)
-    const nodesToReplace = []
-
-    let node
-    while ((node = walker.nextNode())) {
-      if (node.parentElement?.closest("mjx-container, svg, pre, code")) continue
-      for (const { phrase, context } of pageMatches) {
-        const idx = node.textContent.toLowerCase().indexOf(phrase.toLowerCase())
-        if (idx >= 0) {
-          nodesToReplace.push({ node, phrase, context, idx })
-          break
-        }
-      }
-    }
-
-    const markedNodes = []
-    for (const { node, phrase, context, idx } of nodesToReplace) {
-      const parent = node.parentNode
-      if (!parent || !parent.contains(node)) continue  // Skip if node is no longer in DOM
-      
-      try {
-        const before = document.createTextNode(node.textContent.slice(0, idx))
-        const mark = document.createElement("mark")
-        mark.className = "cw-page-ref"
-        mark.dataset.context = context
-        mark.dataset.phrase = phrase  // Store phrase for keyword lookup
-        mark.textContent = node.textContent.slice(idx, idx + phrase.length)
-        const after = document.createTextNode(node.textContent.slice(idx + phrase.length))
-        
-        // Replace original node with before + mark + after
-        parent.replaceChild(after, node)
-        parent.insertBefore(mark, after)
-        parent.insertBefore(before, mark)
-        markedNodes.push({ mark, before, after, originalText: node.textContent, parent })
-      } catch (e) {
-        console.warn("[HighlightedMarkdown] DOM replace skip:", e.message)
-      }
-    }
-
-    // Cleanup on unmount or re-render
-    return () => {
-      for (const { mark, before, after, originalText, parent } of markedNodes) {
-        try {
-          if (!mark.parentNode) continue
-          const textNode = document.createTextNode(originalText)
-          if (before.parentNode === parent) parent.replaceChild(textNode, before)
-          else parent.insertBefore(textNode, mark)
-          mark.remove()
-          if (after.parentNode === parent) after.remove()
-        } catch (e) {
-          // React may have already replaced the DOM
-        }
-      }
-    }
-  }, [content, streaming, pageMatches])
-
-  const handleMarkClick = (e) => {
-    const mark = e.target.closest(".cw-page-ref")
-    if (!mark) return
-    const phrase = mark.dataset.phrase
-    // Only scroll to page highlight, no popup
-    onPhraseClick?.(phrase)
-  }
-
-  return (
-    <div ref={rootRef} onClick={handleMarkClick}>
-      <MarkdownMessage content={content} streaming={streaming} />
-    </div>
-  )
-}
-
-/**
- * Popup card showing the matched page excerpt with visual styling.
- * Page Preview (页面预览) card - displays matched keywords with context from current page.
- * Detects language (CJK vs EN) and shows appropriate label.
- * Also displays English explanations (Keywords EN) for non-English terms.
- * Similar to Wikipedia link preview / tooltip cards.
- */
-function PageRefPopup({ context, phrase, keywordsEN = {}, x, y, onClose }) {
-  const isCJK = isCJKText(context)
-  const label = isCJK ? "🔗 页面预览" : "🔗 Page Preview"
-  const closeLabel = isCJK ? "关闭" : "Close"
-  
-  // Look up English explanation for this phrase
-  const phraseLower = (phrase || "").toLowerCase()
-  const keywordMatch = keywordsEN[phraseLower] || 
-    // Try partial match if exact match fails
-    Object.entries(keywordsEN).find(([key]) => 
-      phraseLower.includes(key) || key.includes(phraseLower)
-    )?.[1]
-  
-  // Calculate safe position
-  const safeX = typeof window !== "undefined" 
-    ? Math.min(Math.max(10, x - 140), window.innerWidth - 300) 
-    : x
-  const safeY = typeof window !== "undefined"
-    ? Math.min(Math.max(80, y - 160), window.innerHeight - 240)
-    : y - 120
-
-  return (
-    <div
-      className="cw-page-popup"
-      style={{
-        position: "fixed",
-        left: safeX,
-        top: safeY,
-        zIndex: 2147483647,
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Header bar with icon */}
-      <div className="cw-page-popup-header">
-        <span className="cw-page-popup-icon">🔗</span>
-        <span>{label}</span>
-        <button
-          className="cw-page-popup-close"
-          onClick={onClose}
-          title={closeLabel}
-        >
-          ✕
-        </button>
-      </div>
-      
-      {/* Content area with quote styling */}
-      <div className="cw-page-popup-content">
-        <blockquote className="cw-page-popup-quote">
-          {context}
-        </blockquote>
-        
-        {/* English explanation section (Wikipedia-style) */}
-        {keywordMatch && (
-          <div className="cw-page-popup-en-section">
-            <div className="cw-page-popup-en-header">
-              <span>🌐</span>
-              <span>{isCJK ? "英文释义" : "English"}</span>
-            </div>
-            <div className="cw-page-popup-en-term">
-              {keywordMatch.original}
-            </div>
-            <div className="cw-page-popup-en-explanation">
-              {keywordMatch.en}
-            </div>
-          </div>
-        )}
-      </div>
-      
-      {/* Footer with hint */}
-      <div className="cw-page-popup-footer">
-        {isCJK ? "💡 AI回答引用了此页面内容" : "💡 AI response referenced this page content"}
-      </div>
-    </div>
-  )
-}
-
 /* ---------- RAG endpoint helpers ---------- */
 
 function normalizeRagBaseUrl(raw) {
@@ -852,34 +377,6 @@ function ragAttachmentUrl(ragBaseUrl, suffix) {
   u.pathname = u.pathname.replace(/\/$/, "") + "/attachments/" + String(suffix || "").replace(/^\/+/, "")
   return u.toString()
 }
-
-async function resolveRagEndpoint() {
-  const primaryRaw = process.env.NEXT_PUBLIC_ASSIST_API || process.env.NEXT_PUBLIC_RAG_API || ""
-  const primary = primaryRaw ? normalizeRagBaseUrl(primaryRaw) : ""
-  const fallback = "/api/rag"
-
-  // If external API is configured (starts with http), use it directly without health check
-  if (primary && primary.startsWith("http")) {
-    return primary
-  }
-
-  const candidates = []
-  if (primary) candidates.push(primary)
-  candidates.push(fallback)
-
-  for (const ep of candidates) {
-    try {
-      const u = new URL(ep, window.location.origin)
-      const healthUrl = new URL("/health", u.origin).toString()
-      const res = await fetchWithTimeout(healthUrl, { method: "GET" }, 3000)
-      if (res.ok) return u.toString().replace(/\/$/, "")
-    } catch (e) {
-      logger.warn("Health probe failed:", e?.message || e)
-    }
-  }
-  return candidates[0]
-}
-
 
 /* ============================================================
    ✅ No hard-coded stage list: use backend stream fields directly
@@ -996,34 +493,41 @@ function KeyConceptsBar({ concepts }) {
   )
 }
 
-function StreamingCursor() {
+function AnswerNavigation({ message, disabled, onLocate, onMinimize }) {
+  const path = window.location.pathname
+  const links = useMemo(() => answerDestinations(message.content,
+    mergeEvidence(message.sourceCards, message.relatedLinks), path), [message, path])
+  const terms = message.pagePath === path ? message.pageTerms || [] : []
+  const local = terms.filter(term => !links.some(link => link.label.toLowerCase() === term.toLowerCase()))
+    .slice(0, 3 - links.length)
+  const label = links.length ? "Explore" : "On this page"
+  const concepts = message.keyConcepts?.filter(item =>
+    ![...terms, ...links.map(link => link.label)].some(term => term.toLowerCase() === String(item?.term).toLowerCase()))
   return (
-    <span className="blinking-cursor">
-      <style jsx>{`
-        .blinking-cursor {
-          display: inline-block;
-          width: 8px;
-          height: 14px;
-          margin-left: 3px;
-          background: currentColor;
-          opacity: 0.45;
-          animation: blink 1s step-end infinite;
-          transform: translateY(2px);
-          border-radius: 2px;
-        }
-        @keyframes blink {
-          50% {
-            opacity: 0;
-          }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .blinking-cursor {
-            animation: none;
-            opacity: 0.35;
-          }
-        }
-      `}</style>
-    </span>
+    <>
+      {links.length || local.length ? (
+        <div className="cw-page-terms" role="group" aria-label={label}>
+          <span>{label}</span>
+          {links.map(link => (
+            <a key={link.href} href={disabled ? undefined : link.href} title={link.title}
+              onClick={event => {
+                if (disabled || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                if (focusAnswerSection(link.href)) event.preventDefault()
+                onMinimize()
+              }}>
+              {link.label}<ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          ))}
+          {local.map(term => (
+            <button key={term} type="button" value={term} disabled={disabled}
+              onClick={() => onLocate(term, path)} title={`Show ${term} on this page`}>
+              {term}<LocateFixed size={14} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {concepts?.length > 0 ? <KeyConceptsBar concepts={concepts} /> : null}
+    </>
   )
 }
 
@@ -1040,29 +544,32 @@ function Overlay({ onClick }) {
 
 /**
  * Stage registry: add an entry here to support a new stage type.
- * `match` runs against the lowercased `stage || title`. First match wins.
+ * Try the stage identifier first, then the display title for unknown identifiers.
  * `label` names the step in the record under a finished answer; `doing` is the line shown while it runs.
  */
 const STAGE_REGISTRY = [
+  { match: (s) => /output.safety/.test(s),                         label: "Output safety", doing: "Checking the answer" },
+  { match: (s) => /web.research/.test(s),                          label: "Research",      doing: "Researching sources" },
+  { match: (s) => /queue|admission/.test(s),                       label: "Queue",         doing: "Waiting for a place" },
   { match: (s) => /(connect|network|transport)/.test(s),            label: "Connection",   doing: "Connecting" },
   { match: (s) => /(safety|policy|guard|verify|check)/.test(s),     label: "Safety check", doing: "Checking the request" },
   { match: (s) => /plan/.test(s),                                   label: "Planning",     doing: "Planning the answer" },
-  { match: (s) => /(route|intent|classif)/.test(s),                 label: "Intent",       doing: "Understanding the question" },
-  { match: (s) => /(retriev|search|kb|rag|query)/.test(s),          label: "Retrieval",    doing: "Searching the portfolio" },
+  { match: (s) => /(rout|intent|classif)/.test(s),                  label: "Intent",       doing: "Understanding the question" },
+  { match: (s) => /(retriev|search|query|(?:^|\W|_)(kb|rag)(?:$|\W|_))/.test(s), label: "Retrieval", doing: "Searching the portfolio" },
   { match: (s) => /(doc|chunk|embed|index)/.test(s),                label: "Sources",      doing: "Reading the sources" },
   { match: (s) => /(history|memory|context)/.test(s),               label: "Context",      doing: "Recalling the conversation" },
   { match: (s) => /(tool|call|invoke|api|fetch)/.test(s),           label: "Tool call",    doing: "Using a tool" },
-  { match: (s) => /(generate|compose|answer|reply|stream)/.test(s), label: "Generation",   doing: "Writing the answer" },
+  { match: (s) => /(generat|compose|answer|reply|stream|draft)/.test(s), label: "Generation", doing: "Writing the answer" },
   { match: (s) => /(think|reason|reflect|brain)/.test(s),           label: "Reasoning",    doing: "Thinking it through" },
 ]
 
-const DEFAULT_STAGE_META = { label: "Step", doing: "Working on it" }
+const DEFAULT_STAGE_META = { label: "Step", doing: "Preparing your answer" }
 
 function getStageMeta(stage, title) {
-  const s = String(stage || title || "").toLowerCase()
-  if (!s) return DEFAULT_STAGE_META
-  for (const entry of STAGE_REGISTRY) {
-    if (entry.match(s)) return entry
+  for (const value of [stage, title]) {
+    const s = String(value || "").toLowerCase()
+    const entry = STAGE_REGISTRY.find(item => item.match(s))
+    if (entry) return entry
   }
   return DEFAULT_STAGE_META
 }
@@ -1082,12 +589,19 @@ function wasRequested(message) {
 }
 
 // What the progress line says while an answer is being prepared.
-function progressLabel(message, research) {
+function answerProgress(message, research) {
   // A Deep answer names its own step; that says more than the pipeline stage behind it.
-  if (research?.current) return research.current
+  if (research?.current) return { label: "Research", doing: research.current }
   const active = message.thinkingNow || [...(message.executionStages || [])].reverse().find((step) => !step?.tsEnd)
-  if (active?.toolName) return `Using ${active.toolName}`
-  return getStageMeta(active?.stage, active?.title).doing
+  if (!active && research) return { label: "Research", doing: "Reviewing the research" }
+  if (!active) {
+    // The stream can deliver generation start and completion in the same packet.
+    const last = getStageMeta(message.executionStages?.at(-1)?.stage).label
+    if (last === "Retrieval" && message.sourceCards?.length) return { label: "Preparing", doing: "Preparing your answer" }
+    if (last === "Output safety") return { label: "Output safety", doing: "Finishing up" }
+  }
+  if (active?.toolName) return { label: "Tool call", doing: `Using ${active.toolName}` }
+  return getStageMeta(active?.stage, active?.title)
 }
 
 function getMrPotState(message) {
@@ -1205,7 +719,7 @@ async function deleteChatAttachment({ ragBase, sessionId, deviceId, attachmentId
 
 /* ---------- Attachment UI (CSS only) ---------- */
 
-function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef, guideQuestion }) {
+function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) {
   const freshBrowserPlansRef = useRef(new Set())
   const [messages, setMessages] = useState(() => {
     // If the widget has been inactive for a while, start fresh (no old history).
@@ -1296,7 +810,10 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
       }
     }
   }, [])
-  const [endpoint, setEndpoint] = useState("")
+  // The configured endpoint is fixed. A site health probe cannot select a different chat route.
+  const [ragBase] = useState(() =>
+    normalizeRagBaseUrl(process.env.NEXT_PUBLIC_ASSIST_API || process.env.NEXT_PUBLIC_RAG_API) || "/api/rag"
+  )
   const [errorToast, setErrorToast] = useState("")
   const pendingRatingsRef = useRef(new Set())
   const [pendingRatings, setPendingRatings] = useState({})
@@ -1361,7 +878,9 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
   })
 
   const scrollRef = useRef(null)
-  const ragEndpointRef = useRef(null)
+  const followAnswer = useRef(true)
+  const pendingPageMatch = useRef(null)
+  const [freshAnswerId, setFreshAnswerId] = useState(null)
   const abortRef = useRef(null)
   // Assistant message ids whose turn was stopped by the user. Any in-flight
   // setStage / finalize call for these ids becomes a no-op so async work that
@@ -1378,6 +897,8 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
   }
 
   const resetChatSession = () => {
+    pendingPageMatch.current = null
+    clearPageTarget()
     // Stop any active stream before wiping.
     if (abortRef.current) {
       try {
@@ -1394,7 +915,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
       entry.done?.finally(() => entry.cleanup?.()).catch(() => {})
     }
     pendingUploadsRef.current.clear()
-    const ragBase = ragEndpointRef.current || endpoint || "/api/rag"
     endAttachmentConversation({
       ragBase,
       sessionId: endingSessionId,
@@ -1416,9 +936,12 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     setMessages([])
   }
 
-  const triggerSiteTour = (guidePlan = null) => {
+  const triggerSiteTour = (message, index) => {
     try {
-      if (guidePlan && applyWebGuidePlan(guidePlan, { start: true })) return
+      const previous = messages[index - 1]
+      if (message.guidePlan && applyWebGuidePlan(message.guidePlan, {
+        start: true, question: previous?.role === "user" ? previous.content : "", sources: message.sourceCards,
+      })) return
       if (routerPathname === "/" || window.location.pathname === "/") {
         window.dispatchEvent(new CustomEvent("cw:site-tour:start"))
       } else {
@@ -1530,30 +1053,48 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     storageSafeSet("chatSessionLastActive", String(Date.now()))
   }, [messages])
 
+  // Keep a short turn in view, but never push the opening of a long answer above
+  // the reader. ResizeObserver also catches late Markdown, fonts and the composer.
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-  }, [messages, loading])
-
-  useEffect(() => {
-    let mounted = true
-    ;(async () => {
-      const ep = await resolveRagEndpoint()
-      if (!mounted) return
-      ragEndpointRef.current = ep
-      setEndpoint(ep)
-
-      try {
-        const u = new URL(ep, window.location.origin)
-        const res = await fetchWithTimeout(new URL("/health", u.origin), { method: "GET" }, 3000)
-        if (!res.ok) logger.warn("Health check non-OK:", res.status, res.statusText)
-      } catch (e) {
-        logger.warn("Health check error:", e?.message || e)
-      }
-    })()
-    return () => {
-      mounted = false
+    const scroller = scrollRef.current
+    if (!scroller) return
+    let lastTop = scroller.scrollTop
+    const follow = () => {
+      if (!followAnswer.current) return
+      const latest = scroller.firstElementChild?.lastElementChild
+      const start = latest?.classList.contains("cw-bot")
+        ? scroller.scrollTop + latest.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 10
+        : scroller.scrollHeight
+      scroller.scrollTop = Math.max(0, Math.min(start, scroller.scrollHeight - scroller.clientHeight))
+      lastTop = scroller.scrollTop
     }
-  }, [])
+    const onScroll = () => {
+      // A manual scroll in either direction owns the position until the next question.
+      if (Math.abs(scroller.scrollTop - lastTop) > 1) followAnswer.current = false
+      lastTop = scroller.scrollTop
+    }
+    follow()
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : null
+    observer?.observe(scroller)
+    observer?.observe(scroller.firstElementChild)
+    scroller.addEventListener("scroll", onScroll)
+    return () => {
+      observer?.disconnect()
+      scroller.removeEventListener("scroll", onScroll)
+    }
+  }, [loading])
+
+  // Consume once, after the final Markdown (including its inline buttons) is
+  // mounted. History, reopening the window and later resizes never replay it.
+  useEffect(() => {
+    const match = pendingPageMatch.current
+    if (loading || !match) return
+    pendingPageMatch.current = null
+    const panel = scrollRef.current?.closest(".bot-container")
+    if (!panel || panel.inert || document.hidden || !followAnswer.current || match.id !== freshAnswerId) return
+    if (window.location.href !== match.url || Math.abs(window.scrollY - match.scrollY) >= 2) return
+    locatePageTerm(match.term, match.path, panel)
+  }, [loading, freshAnswerId])
 
   useEffect(
     () => () => {
@@ -1563,9 +1104,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         } catch {}
         abortRef.current = null
       }
-      try {
-        pageHighlightRef.current?.cleanup?.()
-      } catch {}
     },
     [],
   )
@@ -1700,7 +1238,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         pendingUploadsRef.current.set(item.id, entry)
         entry.done = (async () => {
         try {
-          const ragBase = ragEndpointRef.current || (await resolveRagEndpoint())
           const grant = await requestAttachmentUpload({
             ragBase,
             sessionId,
@@ -1768,7 +1305,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     }
     if (!item?.attachmentId) return
     try {
-      const ragBase = ragEndpointRef.current || (await resolveRagEndpoint())
       const deleteUrl = new URL(
         ragAttachmentUrl(ragBase, encodeURIComponent(item.attachmentId)),
         window.location.origin,
@@ -1862,8 +1398,12 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         // Tool call) render as a single card with a real start→end
         // duration, and lets the "final" event provide the richer
         // payload (toolName, intent, result) the dropdown needs.
-        if (groupKey) {
-          const idx = existing.findIndex((c) => c.groupKey === groupKey)
+        if (groupKey || isFinal) {
+          // Lightweight streams may omit groupKey. Complete the open stage
+          // before duplicate suppression, or its old label keeps spinning.
+          const idx = groupKey
+            ? existing.findIndex((c) => c.groupKey === groupKey)
+            : existing.findLastIndex(c => !c.groupKey && !c.tsEnd && c.stage === stage)
           if (idx >= 0) {
             // The backend may emit nested/overlapping stages. Present them as a
             // sequential user-facing timeline: only the newest started stage spins.
@@ -1942,16 +1482,17 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
   }
 
   const startRagSSE = async ({ question, attachments, assistantId, onFinal, requestMode, currentSessionId, pageContext, userEmail, conversationHistory, pendingActionId }) => {
-    const base = ragEndpointRef.current || (await resolveRagEndpoint())
-    const streamUrl = ragStreamUrl(base)
+    const streamUrl = ragStreamUrl(ragBase)
 
     const controller = new AbortController()
     abortRef.current = controller
 
     let answerBuf = ""
     let finalized = false
-    let pageRelevanceResult = null  // Store page relevance from answer_final
     let pendingAutoGuide = null
+    let hasGuide = false
+    let guideSources = []
+    let conceptHints = []
     
     // Map frontend mode to backend mode string
     const backendMode = requestMode === "thinking" ? "DEEPTHINKING" : "FAST"
@@ -2044,43 +1585,25 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
           
           // Parse and extract [KEYWORDS_EN] section (bilingual keyword explanations)
           const { cleanedText: finalAnswer, keywords: keywordsEN } = parseKeywordsEN(strippedQA)
-          if (Object.keys(keywordsEN).length > 0) {
-            console.log("[PageAwareness] Extracted keywords:", keywordsEN)
-          }
-          
-          // Read pageRelevance from backend (informational, not required for highlighting)
-          pageRelevanceResult = obj.payload?.pageRelevance || null
-          
-          // Trigger page highlight if we have page context — find matching text regardless of KB results
-          // The highlighting is based on text matching between LLM response and current page content
-          if (pageContext?.text) {
-            const matches = findPageMatches(finalAnswer, pageContext.text, question)
-            // Only update if we found actual matches
-            if (matches.length > 0) {
-              console.log("[PageAwareness] Found", matches.length, "matches to highlight", matches)
-              
-              // 1. Highlight text in chat response (include keywordsEN for popup)
-              setMessages(prev => prev.map(m =>
-                m.id === assistantId
-                  ? { ...m, pageMatches: matches, pageContextText: pageContext.text, keywordsEN }
-                  : m
-              ))
-              
-              // 2. Highlight matching content on the actual webpage and keep it persistent
-              try {
-                pageHighlightRef.current?.cleanup?.()
-              } catch {}
-              pageHighlightRef.current = highlightPageContent(matches)
+          if (pageContext?.text && obj.payload?.pageRelevance !== false) {
+            const path = new URL(pageContext.url).pathname
+            const { terms, autoTerm } = matchPageAnswer(finalAnswer, pageContext.text, [...Object.keys(keywordsEN), ...conceptHints], question)
+            if (terms.length) {
+              setMessages(prev => prev.map(m => m.id === assistantId
+                ? { ...m, pageTerms: terms, pagePath: path } : m))
+            }
+            const hasAction = hasGuide || freshBrowserPlansRef.current.has(assistantId) || pendingActionId || backendPendingId
+            if (autoTerm && !hasAction && !controller.signal.aborted) {
+              pendingPageMatch.current = { id: assistantId, term: autoTerm, path, url: pageContext.url, scrollY: pageContext.scrollY }
             }
           }
-          
           finalizeAssistant(assistantId, finalAnswer, onFinal)
           if (pendingAutoGuide) {
             const guideToStart = pendingAutoGuide
             pendingAutoGuide = null
             // Keep the verified answer visible before a guide can navigate.
             setTimeout(() => {
-              try { applyWebGuidePlan(guideToStart, { start: true }) }
+              try { applyWebGuidePlan(guideToStart, { start: true, question, sources: guideSources }) }
               catch (error) { logger.warn("Web guide could not open", error?.message) }
             }, 250)
           }
@@ -2117,6 +1640,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         if (stage === "tour_steps") {
           const guidePlan = normalizeWebGuidePlan(obj.payload)
           if (guidePlan) {
+            hasGuide = true
             setMessages((prev) =>
               prev.map((m) => (m.id !== assistantId ? m : {
                 ...m,
@@ -2143,6 +1667,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         if (stage === "key_concepts") {
           const concepts = obj.payload?.concepts
           if (Array.isArray(concepts) && concepts.length > 0) {
+            conceptHints = concepts.map(item => item?.term)
             setMessages((prev) =>
               prev.map((m) => (m.id !== assistantId ? m : { ...m, keyConcepts: concepts }))
             )
@@ -2154,6 +1679,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
         if (stage === "sources_found") {
           const sources = obj.payload?.sources
           if (Array.isArray(sources) && sources.length > 0) {
+            guideSources = mergeEvidence(guideSources, sources)
             setMessages((prev) =>
               prev.map((m) => (m.id !== assistantId ? m : { ...m, sourceCards: mergeEvidence(m.sourceCards || [], sources) }))
             )
@@ -2635,8 +2161,10 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     return { handled: true }
   }
 
-  const jumpToHighlightedPhrase = (phrase) => {
-    return pageHighlightRef.current?.scrollToPhrase?.(phrase)
+  const showTerm = (term, path) => {
+    if (loading || uploading) return
+    if (locatePageTerm(term, path)) onMinimize()
+    else setErrorToast("This text is no longer on the page.")
   }
 
   const sendMessage = async (e) => {
@@ -2644,11 +2172,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     touchSession()
     // Without a place the question stays in the box; the notice above it says where they stand.
     if (!(await holdsPlace())) return
-
-    try {
-      pageHighlightRef.current?.cleanup?.()
-    } catch {}
-    pageHighlightRef.current = { cleanup: () => {}, scrollToPhrase: () => false, hasHighlights: false }
 
     const typedText = input.trim()
     const visibleText = typedText || (
@@ -2714,11 +2237,14 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
     setVoiceOpen(false)
     for (const file of composerFiles) pendingUploadsRef.current.delete(file.id)
 
+    clearPageTarget()
+    followAnswer.current = true
     setMessages((prev) => [...prev, { id: generateUUID(), role: "user", content: visibleText, attachments: readyFiles }])
     setInput("")
     setComposerFiles([])
 
     const assistantId = generateUUID()
+    setFreshAnswerId(assistantId)
     const requestStartedAt = Date.now()
     const connectingStage = {
       id: `connecting-${assistantId}`,
@@ -2826,7 +2352,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
       }
       setLoading(false)
     } finally {
-      const ragBase = ragEndpointRef.current || endpoint || "/api/rag"
       for (const file of readyFiles) {
         deleteChatAttachment({ ragBase, sessionId, deviceId: chatDeviceId, attachmentId: file.id })
           .catch(() => logger.warn("Attachment deletion queued for server cleanup"))
@@ -3022,11 +2547,14 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
       {liveVoiceOpen && <LiveVoiceCall audioActivation={liveVoiceAudioRef.current} onClose={() => setLiveVoiceOpen(false)} />}
 
       {/* ✅ only this area scrolls */}
-      <div ref={scrollRef} className="bot-messages flex-1 min-h-0 space-y-2 overflow-y-auto px-3 py-3">
-        {messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "cw-msg-row cw-user" : "cw-msg-row cw-bot"}>
+      <div ref={scrollRef} className="bot-messages flex-1 min-h-0 overflow-y-auto px-3 py-3">
+        <div className="cw-transcript">
+        {messages.map((m, index) => (
+          <div key={m.id} className={m.role === "user" ? "cw-msg-row cw-user" : "cw-msg-row cw-bot"}
+            data-fresh={freshAnswerId && m.id === freshAnswerId ? "true" : undefined}>
             <div
-              className={m.role === "user" ? "user-message cw-bubble cw-bubble-user" : "bot-message cw-bubble cw-bubble-bot"}
+              className={m.role === "user" ? "user-message cw-bubble cw-bubble-user" :
+                `bot-message cw-bubble cw-bubble-bot${m.streaming || wasRequested(m) ? " cw-turn" : ""}${m.streaming && !m.content ? " cw-preparing" : ""}`}
             >
               {m.role === "user" && Array.isArray(m.attachments) && m.attachments.length > 0 ? (
                 <div className="cw-msg-files">
@@ -3058,7 +2586,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
                     {m.guideCopy || m.content || "Explore Yuqi's portfolio."}
                   </p>
                   <div className="cw-guide-actions">
-                    <button type="button" className="cw-guide-btn" onClick={() => triggerSiteTour(m.guidePlan)}>
+                    <button type="button" className="cw-guide-btn" onClick={() => triggerSiteTour(m, index)}>
                       {m.guideButtonLabel || "Start web guide"}
                       <ArrowUpRight className="cw-guide-ico" aria-hidden="true" />
                     </button>
@@ -3066,35 +2594,30 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
                 </div>
                 </>
               ) : m.role === "assistant" ? (
-                m.streaming ? (
-                  m.content === "" ? (() => {
-                    // A Deep answer lists its steps under the progress line while it works; once the answer
-                    // is written the same list is in the record under it, so nothing stays above the answer.
-                    const research = researchRecord(m)
-                    return (
-                      <div className="cw-working">
-                        <AnswerProgress label={progressLabel(m, research)} since={m.executionStages?.[0]?.ts} />
-                        {research ? <ResearchSteps items={research.steps.length ? research.steps : research.plan} label={research.steps.length ? "Research steps" : "Plan"} /> : null}
-                      </div>
-                    )
-                  })() : (
-                    <>
-                      <MarkdownMessage key={`${m.id}-streaming`} content={m.content} streaming />
-                      <StreamingCursor />
-                    </>
+                m.streaming && !m.content ? (() => {
+                  // Deep steps move into the run record once the answer arrives.
+                  const research = researchRecord(m)
+                  return (
+                    <div className="cw-working">
+                      <AnswerProgress stage={answerProgress(m, research)} since={m.executionStages?.[0]?.ts}
+                        sourceCount={m.sourceCards?.filter(source => !source.sourceRequiresLogin).length} />
+                      {research ? <ResearchSteps items={research.steps.length ? research.steps : research.plan} label={research.steps.length ? "Research steps" : "Plan"} /> : null}
+                    </div>
                   )
-                ) : (
-                  m.pageMatches?.length > 0
-                    ? <HighlightedMarkdown key={`${m.id}-final`} content={m.content} streaming={false} pageMatches={m.pageMatches} keywordsEN={m.keywordsEN} onPhraseClick={jumpToHighlightedPhrase} />
-                    : <MarkdownMessage key={`${m.id}-final`} content={m.content} />
+                })() : (
+                  <>
+                    <MarkdownMessage content={m.content} streaming={Boolean(m.streaming)}
+                      pageTerms={m.pagePath === window.location.pathname ? m.pageTerms : null}
+                      onLocate={loading || uploading ? null : term => showTerm(term, m.pagePath)} />
+                    {m.streaming && <span className="cw-stream-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
+                  </>
                 )
               ) : (
                 renderTextWithLinks(m.content)
               )}
 
-              {/* The terms the answer turns on, when the agent reports them */}
-              {m.role === "assistant" && !m.streaming && m.keyConcepts?.length > 0 ? (
-                <KeyConceptsBar concepts={m.keyConcepts} />
+              {m.role === "assistant" && !m.streaming && !m.errorCode && m.content && wasRequested(m) ? (
+                <AnswerNavigation message={m} disabled={loading || uploading} onLocate={showTerm} onMinimize={onMinimize} />
               ) : null}
 
               {m.role === "assistant" && m.browserPlan && <BrowserActionPlan plan={m.browserPlan} active={freshBrowserPlansRef.current.has(m.id) && !m.streaming && !m.errorCode} />}
@@ -3104,12 +2627,13 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
                 const steps = runSteps(m, (stage, title) => getStageMeta(stage, title).label)
                 return (
                   <AnswerFooter
+                    question={messages[index - 1]?.role === "user" ? messages[index - 1].content : ""}
                     content={m.errorCode ? "" : m.content}
                     sources={mergeEvidence(m.sourceCards, m.relatedLinks)}
                     steps={steps}
                     totals={runTotals(m, steps)}
                     runId={m.runId}
-                    guide={answerOffersGuide(m) ? { label: m.guideButtonLabel || "Start web guide", hint: m.guideCopy, onStart: () => triggerSiteTour(m.guidePlan) } : null}
+                    guide={answerOffersGuide(m) ? { label: m.guideButtonLabel || "Start web guide", hint: m.guideCopy, onStart: () => triggerSiteTour(m, index) } : null}
                     research={researchRecord(m)}
                     feedback={m.feedback || null}
                     feedbackPending={Boolean(pendingRatings[m.id])}
@@ -3122,6 +2646,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
             </div>
           </div>
         ))}
+        </div>
       </div>
 
       {errorToast && (
@@ -3224,7 +2749,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
                 }
               }
             }}
-            placeholder="Type your message..."
+            placeholder="Message Mr Pot"
             aria-label="Message input"
             rows={1}
             className="cw-textbox"
@@ -4621,26 +4146,6 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, pageHighlightRef,
           background: rgba(0, 0, 0, 0.2);
           border-color: rgba(55, 65, 81, 0.7);
         }
-
-        /* Page-context highlighting */
-        #__chat_widget_root .cw-page-ref {
-          background: rgba(59, 130, 246, 0.2);
-          border-radius: 3px;
-          cursor: pointer;
-          padding: 0 2px;
-          transition: background 0.15s;
-        }
-        #__chat_widget_root .cw-page-ref:hover {
-          background: rgba(59, 130, 246, 0.4);
-        }
-        :global(.dark) #__chat_widget_root .cw-page-ref,
-        :global(body.dark-skin) #__chat_widget_root .cw-page-ref {
-          background: rgba(59, 130, 246, 0.3);
-        }
-        :global(.dark) #__chat_widget_root .cw-page-ref:hover,
-        :global(body.dark-skin) #__chat_widget_root .cw-page-ref:hover {
-          background: rgba(59, 130, 246, 0.5);
-        }
       `}</style>
 
       <LogInDialog
@@ -4694,16 +4199,7 @@ export default function ChatWidget() {
   const dragCleanupRef = useRef(() => {})
   const dragRef = useRef({ dragging: false })
   const tourCollapsedRef = useRef(false)
-  const pageHighlightRef = useRef({ cleanup: () => {}, scrollToPhrase: () => false, hasHighlights: false })
-
-  // Clean up page highlights and close the chat widget
-  const handleClose = () => {
-    try {
-      pageHighlightRef.current?.cleanup?.()
-    } catch {}
-    pageHighlightRef.current = { cleanup: () => {}, scrollToPhrase: () => false, hasHighlights: false }
-    setOpen(false)
-  }
+  const handleClose = () => setOpen(false)
 
   useEffect(() => {
     const el = ensureRoot()
@@ -4721,6 +4217,7 @@ export default function ChatWidget() {
   }, [])
 
   useEffect(() => { positionRef.current?.refresh() }, [mounted, open, tourActive])
+  useEffect(() => { resumeAnswerSection() }, [])
 
   useEffect(() => {
     const collapseForTour = () => {
@@ -4849,7 +4346,7 @@ export default function ChatWidget() {
     tourActive ? null : open ? (
       <Fragment>
         <Overlay onClick={handleClose} />
-        <ChatWindow onMinimize={handleClose} onDragStart={startDrag} routerPathname={router.pathname} pageHighlightRef={pageHighlightRef} guideQuestion={guideQuestion} />
+        <ChatWindow onMinimize={handleClose} onDragStart={startDrag} routerPathname={router.pathname} guideQuestion={guideQuestion} />
       </Fragment>
     ) : (
       <LauncherButton onOpen={handleOpen} onDragStart={startDrag} />

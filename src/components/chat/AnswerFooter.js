@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { BookOpen, Check, ChevronDown, Copy, LockKeyhole, MapPin, Timer, X } from "lucide-react"
-import { isSourceLinked } from "../../lib/chatEvidence.mjs"
+import { BookOpen, Check, ChevronDown, Copy, LockKeyhole, MapPin, Timer, UserRound, X } from "lucide-react"
+import { answerProfiles, isSourceLinked } from "../../lib/chatEvidence.mjs"
+import { socialProfiles } from "../../lib/socialProfiles.mjs"
 import { formatCost, formatCount, formatMs } from "../../lib/chatRunSummary.mjs"
+import { AnswerLinkRow } from "./AnswerMarkdown"
+import { readableUrl } from "./linkMeta.mjs"
 import ResearchSteps from "./ResearchSteps"
 
 function CopyButton({ text, label, className = "cw-act cw-act-icon", size = 15 }) {
@@ -122,7 +125,7 @@ function RunRecord({ steps, totals, runId, research }) {
  * The line under a finished answer: what it was based on, how it was produced, a verdict and copy.
  * One panel is open at a time, so an answer never ends in a stack of disclosures.
  */
-export default function AnswerFooter({ content = "", sources = [], steps = [], totals = {}, runId = "", guide = null, research = null, feedback = null, feedbackPending = false, onFeedback = null }) {
+export default function AnswerFooter({ question = "", content = "", sources = [], steps = [], totals = {}, runId = "", guide = null, research = null, feedback = null, feedbackPending = false, onFeedback = null }) {
   const [panel, setPanel] = useState(null)
   const id = useId()
   const toggle = name => setPanel(current => current === name ? null : name)
@@ -146,15 +149,19 @@ export default function AnswerFooter({ content = "", sources = [], steps = [], t
   const hasRun = steps.length > 0 || Boolean(runId) || Boolean(research)
   const stepCount = steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "Run details"
   if (!content.trim() && !sources.length && !hasRun) return null
+  const profiles = sources.length && panel !== "sources" ? [] : answerProfiles(socialProfiles, sources, question, content)
 
   return (
     <div className="cw-foot">
       <div className="cw-acts">
-        {sources.length > 0 ? (
+        {sources.length || profiles.length ? (
           <button type="button" className={`cw-act${panel === "sources" ? " is-open" : ""}`} onClick={() => toggle("sources")}
             aria-expanded={panel === "sources"} aria-controls={`${id}-sources`}>
-            <BookOpen size={15} aria-hidden="true" />
-            <span>Sources</span><span className="cw-act-n">{sources.length}</span>
+            {sources.length ? (
+              <><BookOpen size={15} aria-hidden="true" /><span>Sources</span><span className="cw-act-n">{sources.length}</span></>
+            ) : (
+              <><UserRound size={15} aria-hidden="true" /><span>Profiles</span></>
+            )}
             <ChevronDown className="cw-act-chev" size={13} aria-hidden="true" />
           </button>
         ) : null}
@@ -197,9 +204,21 @@ export default function AnswerFooter({ content = "", sources = [], steps = [], t
       </div>
 
       {panel === "sources" ? (
-        <ol id={`${id}-sources`} className="cw-panel cw-sources" aria-label="Sources for this answer">
-          {sources.map((source, index) => <Source key={source.url} source={source} index={index} answer={content} />)}
-        </ol>
+        <div id={`${id}-sources`} className="cw-panel">
+          {sources.length ? (
+            <ol className="cw-sources" aria-label="Sources for this answer">
+              {sources.map((source, index) => <Source key={source.url} source={source} index={index} answer={content} />)}
+            </ol>
+          ) : null}
+          {profiles.length ? (
+            <div className="cw-profiles" role="group" aria-labelledby={`${id}-profiles`}>
+              <span id={`${id}-profiles`} className="cw-profiles-title">Yuqi’s profiles</span>
+              {profiles.map(({ id, label, url }) => (
+                <AnswerLinkRow key={id} href={url} kind={id} title={label} detail={readableUrl(url)} external />
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {panel === "run" ? (
         <div id={`${id}-run`} className="cw-panel" role="group" aria-label="How this answer was produced">

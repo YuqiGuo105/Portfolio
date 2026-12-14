@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { evidenceUrl, isSourceLinked, mergeEvidence } from "../src/lib/chatEvidence.mjs"
+import { answerProfiles, evidenceUrl, isSourceLinked, mergeEvidence } from "../src/lib/chatEvidence.mjs"
 import { selectCurrentEvidence } from "../src/lib/knowledgeEvidence.mjs"
 
 test("merges streamed and related sources without losing excerpts", () => {
@@ -13,6 +13,24 @@ test("rejects unsafe source URLs and distinguishes linked from retrieved", () =>
   assert.equal(evidenceUrl("https://user:secret@example.org"), null)
   assert.equal(isSourceLinked("[Article](/blogs/1)", "https://www.yuqi.site/blogs/1"), true)
   assert.equal(isSourceLinked("No citation", "https://example.org/"), false)
+})
+test("profile shortcuts do not duplicate cited profiles or mistake a project for its owner", () => {
+  const github = { url: "https://github.com/example" }
+  const linkedin = { url: "https://www.linkedin.com/in/example/" }
+  const sources = mergeEvidence([{ url: "https://github.com/example/repo" }, { url: "https://linkedin.com/in/example?src=ref#bio" }])
+  assert.deepEqual(answerProfiles([github, linkedin], sources, "Explain the project", "A platform."), [github])
+  assert.equal(sources.length, 2)
+  assert.deepEqual(answerProfiles([github], mergeEvidence([github]), "GitHub?", "Here."), [])
+  assert.deepEqual(answerProfiles([github], sources, "intro him", ""), [])
+})
+test("without citations only personal questions or links offer profiles", () => {
+  const profiles = [{ url: "https://github.com/example" }]
+  for (const question of ["intro him", "Who is Yuqi?", "他的社交账号", "介绍一下 Yuqi", "LinkedIn?"]) {
+    assert.deepEqual(answerProfiles(profiles, [], question, "A short bio."), profiles)
+  }
+  assert.deepEqual(answerProfiles(profiles, [], "Where?", "[Code](https://github.com/example)"), profiles)
+  assert.deepEqual(answerProfiles(profiles, [], "Explain the platform", "No links."), [])
+  assert.deepEqual(answerProfiles([], [], "Who is Yuqi?", "A short bio."), [])
 })
 test("excludes superseded, quarantined and unreviewed records", () => {
   const row = (id, metadata) => ({ id, content: id, metadata })

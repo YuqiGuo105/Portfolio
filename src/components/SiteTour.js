@@ -204,12 +204,14 @@ export default function SiteTour() {
                 else stableCount = 0
                 lastTop = r.top
                 if ((stableCount >= 3 && performance.now() - start > 150) || performance.now() - start > 1100) {
-                    const items = collectTourDiscoveries(el.closest('section') || el, window.location.origin)
-                    setDiscoveries(items)
-                    if (focusFirst && items.length) {
-                        setSelectedDiscovery(items[0])
-                        activeElRef.current = items[0].element
-                        window.scrollTo({ top: Math.max(0, window.scrollY + items[0].element.getBoundingClientRect().top - 112), behavior: reduceMotion ? 'auto' : 'smooth' })
+                    const items = collectTourDiscoveries(el.closest('section') || el, window.location.origin, step.targetKey ? 60 : 3)
+                        .filter(item => item.element.getClientRects().length)
+                    const chosen = step.targetKey ? items.find(item => item.href === step.focusPath) : items[0]
+                    setDiscoveries((chosen ? [chosen, ...items.filter(item => item !== chosen)] : items).slice(0, 3))
+                    if (focusFirst && chosen) {
+                        setSelectedDiscovery(chosen)
+                        activeElRef.current = chosen.element
+                        window.scrollTo({ top: Math.max(0, window.scrollY + chosen.element.getBoundingClientRect().top - 112), behavior: reduceMotion ? 'auto' : 'smooth' })
                     }
                     setAnchorRect(getRect(activeElRef.current))
                     setVisited(previous => previous.includes(nextIdx) ? previous : [...previous, nextIdx])

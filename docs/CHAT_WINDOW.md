@@ -34,11 +34,14 @@ Opens `http://127.0.0.1:3168/` with a stand-in assistant: canned answers, no key
 | Mr. Pot | `src/components/MrPotAvatar.js`, `src/lib/mrPotRig.mjs` (how he moves), `src/lib/mrPotDrawing.mjs` (how he is drawn) |
 | Voice input | `src/components/VoiceInput.js` |
 | Page controls | `src/components/BrowserActionPlan.js` |
+| Answer keywords and destinations | `src/lib/chatPageMatches.mjs`, `src/components/ChatMarkdown.mjs` |
 | Waiting line | `src/components/chat/ChatAdmission.js` |
 
 ## Rules the layout follows
 
-- An answer is text on the surface, not a box. Nothing is parked between the question and the answer: the plan and steps of a Deep answer show under the progress line while it works and move into the record afterwards.
+- One rounded outline surrounds progress and stays in place as the answer streams in. The plan and steps of a Deep answer show under the progress line while it works and move into the record afterwards.
+- A fresh answer can highlight one strong match on the current page. Scroll only if needed to show it outside the chat panel. Skip automatic positioning after the reader moves, when restoring history, or when a guide or browser action owns the page. Long answers open at the first paragraph.
+- Clicking an inline match minimizes the chat and locates the text. Shortcuts below the answer can also link to public sources and section anchors. A match never opens another page or starts a tour by itself.
 - One line of actions under an answer, one panel open at a time.
 - The web guide is one message. The card appears in the welcome and in a reply that is only the offer; a reply with its own text offers the guide as an action on its line.
 - A bullet list in which every item is one link becomes rows: icon, name, readable address. Mixed lists stay lists.

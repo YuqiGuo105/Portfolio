@@ -18,6 +18,11 @@
   --cwm-fill-strong: rgba(29, 35, 39, 0.085);
   --cwm-accent: #b84220;
   --cwm-accent-soft: rgba(217, 89, 47, 0.14);
+  --cwm-match-ink: #064c3c;
+  --cwm-match-fill: #e2f5ed;
+  --cwm-match-edge: #35937b;
+  --cwm-match-hover: #98edcc;
+  --cwm-frame: #dad8d4;
   --cwm-shadow: 0 0 0 1px var(--cwm-line), 0 28px 70px -22px rgba(20, 24, 28, 0.38), 0 8px 22px -12px rgba(20, 24, 28, 0.18);
   --cw-input-bg: transparent;
   --cw-input-text: var(--cwm-ink);
@@ -36,12 +41,18 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
   --cwm-fill-strong: rgba(255, 255, 255, 0.11);
   --cwm-accent: #f08a62;
   --cwm-accent-soft: rgba(240, 138, 98, 0.2);
+  --cwm-match-ink: #d6fff0;
+  --cwm-match-fill: #193e38;
+  --cwm-match-edge: #51d9a9;
+  --cwm-match-hover: #195f50;
+  --cwm-frame: #44494d;
   --cwm-shadow: 0 0 0 1px var(--cwm-line), 0 28px 70px -22px rgba(0, 0, 0, 0.7), 0 8px 22px -12px rgba(0, 0, 0, 0.5);
 }
 
 /* ---------- panel ---------- */
 #__chat_widget_root#__chat_widget_root .bot-container {
   background: var(--cwm-surface) !important;
+  border: 1px solid var(--cwm-frame) !important;
   border-radius: 24px !important;
   box-shadow: var(--cwm-shadow) !important;
   -webkit-backdrop-filter: none !important;
@@ -58,7 +69,7 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
 
 /* ---------- header ---------- */
 #__chat_widget_root#__chat_widget_root .bot-header {
-  padding: 8px 12px 8px 8px !important;
+  padding: 0 12px 0 8px !important;
   background: transparent !important;
   border-bottom: 1px solid var(--cwm-line) !important;
   box-shadow: none !important;
@@ -70,6 +81,7 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
   letter-spacing: 0 !important;
 }
 #__chat_widget_root#__chat_widget_root .cw-mode-pill {
+  font-family: inherit !important;
   height: 32px !important;
   min-height: 32px !important;
   padding: 0 10px !important;
@@ -125,7 +137,7 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
 
 /* ---------- conversation ---------- */
 #__chat_widget_root#__chat_widget_root .bot-messages {
-  padding: 18px 16px 10px !important;
+  padding: 14px 12px 10px !important;
   background: transparent !important;
   scrollbar-width: thin;
   scrollbar-color: var(--cwm-fill-strong) transparent;
@@ -174,7 +186,7 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
 
 /* ---------- composer: one rounded field that holds its own controls ---------- */
 #__chat_widget_root#__chat_widget_root .input-area {
-  padding: 8px 12px 12px !important;
+  padding: 6px 12px 10px !important;
   border-top: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
@@ -182,16 +194,17 @@ body.dark-skin #__chat_widget_root#__chat_widget_root {
 #__chat_widget_root#__chat_widget_root .input-area > div:has(> textarea.cw-textbox) {
   align-items: flex-end !important;
   gap: 2px !important;
-  min-height: 52px !important;
-  padding: 5px !important;
+  min-height: 48px !important;
+  padding: 3px !important;
   border: 1px solid var(--cwm-line) !important;
   border-radius: 26px !important;
   background: var(--cwm-raised) !important;
-  box-shadow: 0 12px 30px -18px rgba(20, 24, 28, 0.45) !important;
+  box-shadow: 0 2px 6px rgba(20, 24, 28, 0.04) !important;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 #__chat_widget_root#__chat_widget_root .input-area > div:has(> textarea.cw-textbox):focus-within {
-  border-color: var(--cwm-muted) !important;
+  border-color: var(--cwm-rule) !important;
+  box-shadow: 0 0 0 2px var(--cwm-fill) !important;
 }
 #__chat_widget_root#__chat_widget_root .input-area textarea.cw-textbox,
 #__chat_widget_root#__chat_widget_root .input-area textarea.cw-textbox:focus {

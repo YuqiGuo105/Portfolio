@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright')
+const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright')
 const base = process.env.CHAT_TEST_URL || 'http://127.0.0.1:3081'
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = process.env.CHAT_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome', headless: true })
 try {
-  for (const width of [1280, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } })
+  for (const width of [1280, 390, 320]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width < 600, hasTouch: width < 600 })
     let turn = 0
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url())
@@ -18,14 +18,20 @@ try {
         events.push({ stage: 'answer_final', payload: { answer: `Verified answer ${turn}.`, runId: 'fixture-run-private' } }, { stage: 'done' })
         return route.fulfill({ contentType: 'text/event-stream', body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') })
       }
-      if (url.hostname.endsWith('supabase.co') && request.method() !== 'GET') return route.abort()
+      if (url.origin !== new URL(base).origin) return route.abort()
+      if (url.pathname === '/api/rag/admission') return route.fulfill({ json: { status: 'active' } })
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { items: [], flags: [], peers: [], totals: {} } })
       return route.continue()
     })
-    await page.goto(`${base}/?openChat=1`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${base}/?openChat=1&subscriptionPreview=0`, { waitUntil: 'domcontentloaded' })
     const panel = page.locator('#__chat_widget_root .bot-container')
     await panel.waitFor()
-    const send = async () => {
-      await page.getByRole('textbox', { name: 'Message input', exact: true }).fill('Explain the platform.')
+    if (width === 390) await page.evaluate(() => document.body.classList.add('dark-skin'))
+    const urls = links => links.evaluateAll(nodes => nodes.map(node => node.href))
+    const profiles = await urls(page.locator('[aria-label="Social profiles"]').first().locator('a'))
+    assert.ok(profiles.length > 0)
+    const send = async (question = 'Explain the platform.') => {
+      await page.getByRole('textbox', { name: 'Message input', exact: true }).fill(question)
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
     }
     await send()
@@ -43,6 +49,11 @@ try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
     assert.equal(await list.isVisible(), true)
     assert.equal(await list.locator('a.cw-source-title').count(), 2)
+    const links = foot.locator('.cw-profiles a')
+    assert.deepEqual(await urls(links), profiles)
+    assert.ok(await links.evaluateAll(nodes => nodes.every(a => a.target === '_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer'))))
+    await links.first().focus()
+    await foot.locator('.cw-panel').screenshot({ path: `/private/tmp/chat-profiles-${width}.png` })
     const excerpt = list.getByRole('button', { name: 'Excerpt', exact: true })
     assert.equal(await excerpt.count(), 1, 'only a source that came with an excerpt offers one')
     await excerpt.click()
@@ -65,7 +76,13 @@ try {
     await panel.getByText('Verified answer 2.', { exact: true }).waitFor()
     assert.equal(await panel.getByRole('button', { name: /^Sources/ }).count(), 1, 'Answers without sources have no empty disclosure')
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
-    console.log(JSON.stringify({ width, passed: true, liveModelCalled: false }))
+    assert.equal(await panel.getByRole('button', { name: 'Profiles', exact: true }).count(), 0)
+    await send('Who is Yuqi?')
+    await panel.getByText('Verified answer 3.', { exact: true }).waitFor()
+    await panel.getByRole('button', { name: 'Profiles', exact: true }).click()
+    assert.deepEqual(await urls(panel.locator('.cw-profiles a')), profiles)
+    assert.equal(await panel.locator('ol.cw-sources').count(), 0)
+    console.log(JSON.stringify({ width, profiles: profiles.length, passed: true, liveModelCalled: false }))
     await page.close()
   }
 } finally { await browser.close() }

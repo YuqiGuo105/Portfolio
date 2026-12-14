@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { createContext, useContext, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { ArrowUpRight, Check, Copy } from "lucide-react"
 import LinkGlyph from "./LinkGlyph"
@@ -48,6 +48,21 @@ function InlineLink({ node, href = "", children, ...props }) {
   )
 }
 
+export function AnswerLinkRow({ href, external, kind, title, detail }) {
+  return (
+    <a className="cw-link-row" href={href} title={external ? readableUrl(href) : undefined}
+      target={external ? "_blank" : undefined} rel={external ? "noreferrer noopener" : undefined}>
+      <span className="cw-link-glyph"><LinkGlyph kind={kind} /></span>
+      <span className="cw-link-text">
+        <span className="cw-link-title">{title}</span>
+        {detail ? <span className="cw-link-detail">{detail}</span> : null}
+      </span>
+      <ArrowUpRight className="cw-link-go" size={16} aria-hidden="true" />
+      {external ? <span className="cw-sr">(opens in a new tab)</span> : null}
+    </a>
+  )
+}
+
 // A bullet list that is nothing but links becomes rows: icon, name, address, each row one target.
 function List({ node, children, ...props }) {
   const rows = linkRows(node)
@@ -56,16 +71,7 @@ function List({ node, children, ...props }) {
     <ul className="cw-links">
       {rows.map((row, index) => (
         <li key={`${index}:${row.href}`}>
-          <a className="cw-link-row" href={row.href}
-            target={row.external ? "_blank" : undefined} rel={row.external ? "noreferrer noopener" : undefined}>
-            <span className="cw-link-glyph"><LinkGlyph kind={row.kind} /></span>
-            <span className="cw-link-text">
-              <span className="cw-link-title">{row.title}</span>
-              {row.detail ? <span className="cw-link-detail">{row.detail}</span> : null}
-            </span>
-            <ArrowUpRight className="cw-link-go" size={16} aria-hidden="true" />
-            {row.external ? <span className="cw-sr">(opens in a new tab)</span> : null}
-          </a>
+          <AnswerLinkRow {...row} />
         </li>
       ))}
     </ul>
@@ -82,14 +88,27 @@ const Cell = ({ node, className, ...props }) => {
   return <Tag {...props} className={[className, short ? "cw-cell-short" : ""].filter(Boolean).join(" ") || undefined} />
 }
 
+const Locate = createContext(null)
+
+function InlineTerm({ value, children }) {
+  const locate = useContext(Locate)
+  if (!locate) return children
+  return (
+    <button type="button" className="cw-inline-term" value={value} title={`Show ${value} on this page`}
+      onClick={() => locate(value)}>{children}</button>
+  )
+}
+
 // One stable object: a new one on every render would make ChatMarkdown rebuild the whole answer.
-const COMPONENTS = { pre: CodeBlock, a: InlineLink, ul: List, table: Table, td: Cell, th: Cell }
+const COMPONENTS = { pre: CodeBlock, a: InlineLink, ul: List, table: Table, td: Cell, th: Cell, button: InlineTerm }
 
 // Formula output is rendered as React nodes, never through imperative DOM typesetting.
-export default function AnswerMarkdown({ content, streaming = false }) {
+export default function AnswerMarkdown({ content, streaming = false, pageTerms, onLocate }) {
   return (
     <div className="cw-md">
-      <ChatMarkdown content={content} streaming={streaming} components={COMPONENTS} />
+      <Locate.Provider value={onLocate}>
+        <ChatMarkdown content={content} streaming={streaming} components={COMPONENTS} pageTerms={pageTerms} />
+      </Locate.Provider>
     </div>
   )
 }
