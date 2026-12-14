@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import GlobeLib from "react-globe.gl";
 import { supabase as supabaseClient } from "../supabase/supabaseClient";
 import { createGlobeTileLayer, loadBaseTexture } from "../lib/globeTileLayer.mjs";
-import { DEFAULT_MIN_ALTITUDE, DETAILED_TEXTURE_WIDTH, GLOBE_HD_CREDIT, wantsDetailedTexture } from "../lib/globeTiles.mjs";
-import { APPROX_MIN_PX, MARKER_LIMIT, cellPixels, pinRequestFor } from "../lib/globePins.mjs";
+import { DETAILED_TEXTURE_WIDTH, GLOBE_HD_CREDIT, wantsDetailedTexture } from "../lib/globeTiles.mjs";
+import { AREA_MILES, loadWorld, projectMarkers, pinRequestFor, MARKER_LIMIT, WORLD_REFRESH_MS, showsApproximateAreas } from "../lib/globePins.mjs";
+import { createPinLayer } from "../lib/globePinLayer.mjs";
+import { bindGlobeMotion } from "../lib/globeMotion.mjs";
+import { Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
 
 /* ============================================================
    RotatingGlobe
@@ -44,12 +47,6 @@ const pickGlobeTexture = () => {
 const GLOBE_RADIUS = 100;
 // Camera-driven tile updates run at most this often (plus a trailing update).
 const TILE_SYNC_MS = 80;
-// Idle auto-rotation drifts the view at the same on-screen pace at every zoom:
-// full speed at the default distance, proportionally slower closer in, so a
-// close-up turns gently instead of racing past.
-const AUTO_ROTATE_SPEED = 0.55;
-const autoRotateSpeedAt = (altitude) =>
-  AUTO_ROTATE_SPEED * Math.min(1, Math.max(0.0002, (Number(altitude) || 2.2) / 2.2));
 // Rings float 0.2% of the camera's height above the ground: clear of the globe and the tile shell for the
 // depth test at every distance, and never above a close-up camera. Powers of two, so zooming re-renders
 // the rings only now and then.
@@ -58,15 +55,6 @@ const ringAltitudeFor = (altitude) =>
 
 const CREDIT_LINK = { color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 };
 
-// Close up, visitor pins are drawn as approximate areas; see src/lib/globePins.mjs.
-const PIN_AREA_CSS = `
-.rg-pin-area { display: none; position: absolute; left: 0; top: 0; pointer-events: none;
-  width: var(--rg-cell, ${APPROX_MIN_PX}px); height: var(--rg-cell, ${APPROX_MIN_PX}px);
-  transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(circle, rgba(249,115,22,0.34) 0%, rgba(249,115,22,0.2) 45%, rgba(249,115,22,0) 70%); }
-[data-approx="1"] .rg-pin-area { display: block; }
-[data-approx="1"] .rg-pin-point { display: none; }
-`;
 
 const isFiniteNumber = (n) => Number.isFinite(n) && !Number.isNaN(n);
 
@@ -97,7 +85,8 @@ const mergePinProjections = (baseline, focused) => {
 // Two pin lists with the same places and numbers, in the same order.
 const samePins = (a, b) =>
   Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
-  a.every((pin, i) => pin.lat === b[i].lat && pin.lng === b[i].lng && pin.count === b[i].count && pin.label === b[i].label);
+  a.every((pin, i) => pin.lat === b[i].lat && pin.lng === b[i].lng && pin.count === b[i].count &&
+    pin.label === b[i].label && pin.areaMiles === b[i].areaMiles);
 
 const pickFiniteNumber = (...vals) => {
   for (const v of vals) {
@@ -156,174 +145,15 @@ const computeDeltaDeg = (level) => {
   return base * FOCUS_AREA_SCALE;
 };
 
-const EARTH_RADIUS_MILES = 3959;
-const haversineMiles = (lat1, lng1, lat2, lng2) => {
-  const toRad = (d) => (d * Math.PI) / 180;
-
-  const aLat = toRad(lat1);
-  const bLat = toRad(lat2);
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(normalizeLng(lng2 - lng1));
-
-  const sin1 = Math.sin(dLat / 2);
-  const sin2 = Math.sin(dLng / 2);
-
-  const aa = sin1 * sin1 + Math.cos(aLat) * Math.cos(bLat) * sin2 * sin2;
-  const c = 2 * Math.atan2(Math.sqrt(aa), Math.sqrt(1 - aa));
-  return EARTH_RADIUS_MILES * c;
-};
-
-/**
- * Cluster points so that within `minMiles` only one pin appears.
- *
- * Uses grid acceleration + nearest-cluster merge. Each cluster is
- * *anchored* at the coordinate of its single highest-weight input point
- * (i.e. the city with the most visits), rather than the running mean of
- * its members. This is deliberate: with arithmetic averaging, three
- * coastal cities arranged in a triangle around water (e.g. Shanghai +
- * Hangzhou + Beijing) end up rendering as one pin floating in the Yellow
- * Sea. Anchoring at the dominant city guarantees every displayed pin
- * lives on a real place that an actual visitor actually came from.
- *
- * Cluster `count` is the sum of all merged input visit counts so the
- * top-N selection in `buildDisplayPins` still reflects real volume.
- */
-const clusterByMiles = (points, minMiles) => {
-  const list = Array.isArray(points) ? points : [];
-  if (!list.length) return [];
-
-  const d = Math.max(Number(minMiles) || 50, 1);
-
-  // ~69 miles per degree latitude
-  const cellDeg = Math.max(d / 69, 0.25);
-  const cellKey = (lat, lng) => {
-    const x = Math.floor((normalizeLng(lng) + 180) / cellDeg);
-    const y = Math.floor((lat + 90) / cellDeg);
-    return `${x}|${y}`;
-  };
-
-  const clusters = [];
-  const grid = new Map();
-
-  const neighborIdxs = (lat, lng) => {
-    const x0 = Math.floor((normalizeLng(lng) + 180) / cellDeg);
-    const y0 = Math.floor((lat + 90) / cellDeg);
-    const out = [];
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const k = `${x0 + dx}|${y0 + dy}`;
-        const arr = grid.get(k);
-        if (arr?.length) out.push(...arr);
-      }
-    }
-    return out;
-  };
-
-  const addToGrid = (lat, lng, idx) => {
-    const k = cellKey(lat, lng);
-    const arr = grid.get(k);
-    if (!arr) grid.set(k, [idx]);
-    else arr.push(idx);
-  };
-
-  // Process points in descending visit-count order so the very first
-  // point added to a cluster is already the strongest candidate to
-  // anchor it — subsequent merges can only displace the anchor if they
-  // beat the current top weight.
-  const ordered = list.slice().sort(
-    (a, b) => (Number(b.count) || 1) - (Number(a.count) || 1),
-  );
-
-  for (const p of ordered) {
-    const pWeight = Number(p.count) || 1;
-    const candidates = neighborIdxs(p.lat, p.lng);
-
-    let bestIdx = -1;
-    let bestDist = Infinity;
-
-    for (const idx of candidates) {
-      const c = clusters[idx];
-      if (!c) continue;
-      const dist = haversineMiles(p.lat, p.lng, c.lat, c.lng);
-      if (dist <= d && dist < bestDist) {
-        bestDist = dist;
-        bestIdx = idx;
-      }
-    }
-
-    if (bestIdx >= 0) {
-      const c = clusters[bestIdx];
-      // Anchor stays at whichever member has the largest visit count.
-      // Sums (count) and member-bookkeeping update unconditionally.
-      c.count += pWeight;
-      c.members += 1;
-      if (pWeight > c.anchorWeight) {
-        c.lat = p.lat;
-        c.lng = normalizeLng(p.lng);
-        c.label = p.label;
-        c.anchorWeight = pWeight;
-      }
-    } else {
-      const idx = clusters.length;
-      clusters.push({
-        lat: p.lat,
-        lng: normalizeLng(p.lng),
-        label: p.label,
-        // `count` keeps its prior meaning for downstream sort/rank: sum
-        // of visits aggregated into the cluster.
-        count: pWeight,
-        // Anchor metadata: which input point currently owns the (lat,
-        // lng) of this cluster. Only beaten when a heavier point joins.
-        anchorWeight: pWeight,
-        members: 1,
-      });
-      addToGrid(p.lat, p.lng, idx);
-    }
-  }
-
-  return clusters;
-};
-
-/**
- * Build pins to display based on zoom buckets.
- */
-const buildDisplayPins = (normalizedRawPins, zoomLevel) => {
-  const raw = Array.isArray(normalizedRawPins) ? normalizedRawPins : [];
-  if (!raw.length) return [];
-
-  const level = ["world", "continent", "local"].includes(zoomLevel)
-    ? zoomLevel
-    : "world";
-  const policy = {
-    world: { clusterMiles: 160, maxPins: 60 },
-    continent: { clusterMiles: 40, maxPins: 110 },
-    local: { clusterMiles: 32, maxPins: 500 },
-  }[level];
-
-  const clusters = clusterByMiles(raw, policy.clusterMiles);
-  clusters.sort((a, b) => (b.count || 0) - (a.count || 0));
-
-  return clusters.slice(0, policy.maxPins).map((c) => ({
-    lat: c.lat,
-    lng: c.lng,
-    label: c.label || "Unknown",
-    count: c.count || 1,
-    members: c.members || 1,
-    weight: c.count || 1,
-  }));
-};
 
 // Stable empty default so the live-layer memos do not recompute on every render.
 const NO_ITEMS = Object.freeze([]);
 
 const RotatingGlobe = ({
-  pins = [],
+  pins = NO_ITEMS,
   supabase = null,
-  // Backend-served live pins. When apiBase is set (default), the globe
-  // calls the portfolio-analytics aggregator on every zoom / pan to fetch
-  // pins for just the currently visible window + zoom bucket. This replaces
-  // the legacy Supabase-direct fetch path. Set `apiBase={null}` to fall
-  // back to the prop-only client-side clustering behavior.
+  // Share a public world projection, requesting a viewport only for truncated lists.
+  // Pass apiBase={null} and supabase={false} for prop-only data.
   apiBase = "/api/analytics",
   // Preferred time-window param ("7d" | "30d" | "90d" | "all"). `days`
   // is still accepted for older callers and translated below.
@@ -351,7 +181,6 @@ const RotatingGlobe = ({
     return "30d";
   })();
 
-  const DEBOUNCE_MS = 200;
 
   // --- Supabase server pins (bucket tables) ---
   const [serverPins, setServerPins] = useState([]);
@@ -360,9 +189,12 @@ const RotatingGlobe = ({
   const [initialServerPinsReady, setInitialServerPinsReady] = useState(false);
   const [serverPinsError, setServerPinsError] = useState(false);
 
-  // Init mode: show globally balanced pins at startup; switch to focused pins after user interaction
-  const [pinMode, setPinMode] = useState("bootstrap");
-  const pinModeRef = useRef("bootstrap");
+  const pinCanvasRef = useRef(null);
+  const layerRef = useRef(null);
+  const motionRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const currentFetch = useRef(null);
 
   const initialFetchDoneRef = useRef(false);
   const loadingDelayRef = useRef(null);
@@ -371,7 +203,6 @@ const RotatingGlobe = ({
   const fetchTimerRef = useRef(null);
   const lastFetchKeyRef = useRef("");
   const backendAbortRef = useRef(null);
-  const backendRequestIdRef = useRef(0);
   // The complete city projection for the selected time window. A focused
   // viewport response refreshes this baseline; it must never replace it.
   const backendWorldPinsRef = useRef([]);
@@ -396,24 +227,12 @@ const RotatingGlobe = ({
   const lastTileSyncRef = useRef(0);
   const baseTextureRef = useRef(null);
   const tileSyncTimerRef = useRef(null);
-  // How close the camera may go; relaxes once tiles can keep the close-up sharp.
-  const minAltitudeRef = useRef(DEFAULT_MIN_ALTITUDE);
-  // Pins are drawn as approximate areas (see src/lib/globePins.mjs) while this is true.
-  const approxRef = useRef(false);
+  const [areaView, setAreaView] = useState(false);
   // EOxCloudless close-ups are on screen, so their credit must be too.
   const [hdCredit, setHdCredit] = useState(false);
   const [ringAltitude, setRingAltitude] = useState(() => ringAltitudeFor(2.2));
 
-  // zoom tracking
-  const [stableZoomLevel, setStableZoomLevel] = useState("world");
-  const liveZoomRef = useRef(0.75);
-  const debounceTimerRef = useRef(null);
-  const minDistanceRef = useRef(120);
-  const maxDistanceRef = useRef(2200);
   const userInteractedRef = useRef(false);
-  const didAutoFocusRef = useRef(false);
-  const lastSampleAtRef = useRef(0);
-  const inactivityTimerRef = useRef(null);
 
   const effectivePins = useMemo(() => {
     const hasSb = !!sb && typeof sb.from === "function";
@@ -427,26 +246,23 @@ const RotatingGlobe = ({
     // If server fetch fails (RLS/columns/etc.), fall back to client-provided pins
     if (serverPinsError) return pins;
 
-    return serverPins && serverPins.length ? serverPins : pins;
+    return serverPins;
   }, [apiBaseClean, sb, pins, serverPins, initialServerPinsReady, serverPinsError]);
 
   const normalizedPins = useMemo(() => {
     const raw = Array.isArray(effectivePins) ? effectivePins : [];
     return raw
+      .filter(p => !apiBaseClean || p.areaMiles === AREA_MILES)
       .map((p) => ({
         lat: Number(p.lat ?? p.latitude),
         lng: normalizeLng(Number(p.lng ?? p.longitude)),
+        areaMiles: p.areaMiles,
         label: String(p.label || "Unknown"),
         count: Number(p.count ?? p.cnt ?? p.n ?? 1),
       }))
-      .filter((p) => isFiniteNumber(p.lat) && isFiniteNumber(p.lng));
-  }, [effectivePins]);
+      .filter((p) => Math.abs(p.lat) <= 90 && isFiniteNumber(p.lng));
+  }, [effectivePins, apiBaseClean]);
 
-  const pinsSig = useMemo(() => {
-    if (!normalizedPins.length) return "0";
-    const p0 = normalizedPins[0];
-    return `${normalizedPins.length}|${p0.lat.toFixed(3)}|${p0.lng.toFixed(3)}`;
-  }, [normalizedPins]);
 
   /* ------------------ Supabase: discover + fetch ------------------ */
 
@@ -808,7 +624,7 @@ const RotatingGlobe = ({
     const { lat, lng, altitude } = getCurrentPOV();
     const zoomBucket = computeLevelFromAltitude(altitude);
     const delta = computeDeltaDeg(zoomBucket);
-    const haveWorld = backendWorldPinsRef.current.length > 0;
+    const haveWorld = backendWorldAtRef.current !== 0;
     const worldComplete = haveWorld && backendWorldCompleteRef.current;
 
     // A complete world list already holds every metro in any closer view, so panning and
@@ -827,15 +643,15 @@ const RotatingGlobe = ({
     // Omitting the world bbox also avoids rejecting an all-time
     // request whose calculated square-degree area exceeds the API guardrail.
     const key = isWorld
-      ? `api|city|world|${windowParam}|${worldComplete ? backendWorldAtRef.current : 0}`
+      ? `api|city|world|${windowParam}|${backendWorldAtRef.current}`
       : `api|city|${zoomBucket}|${Math.round(lat * 10) / 10}|${Math.round(lng * 10) / 10}|${windowParam}`;
-    if (!force && key === lastFetchKeyRef.current) return;
+    if (!force && key === lastFetchKeyRef.current &&
+        (!isWorld || fetchingRef.current || Date.now() - backendWorldAtRef.current < WORLD_REFRESH_MS)) return;
     lastFetchKeyRef.current = key;
 
     backendAbortRef.current?.abort();
     const controller = new AbortController();
     backendAbortRef.current = controller;
-    const requestId = ++backendRequestIdRef.current;
 
     // Pins already on screen stay there while new ones load; never cover them.
     if (loadingDelayRef.current) clearTimeout(loadingDelayRef.current);
@@ -851,79 +667,41 @@ const RotatingGlobe = ({
     // interprets as `lng >= lngMin OR lng <= lngMax`.
     const lngMin = normalizeLng(lng - delta);
     const lngMax = normalizeLng(lng + delta);
-    const limit = MARKER_LIMIT;
-
-    const params = new URLSearchParams({
-      window: windowParam,
-      level: "METRO",
-      limit: String(limit),
-    });
-    if (!isWorld) {
-      params.set("latMin", String(latMin));
-      params.set("latMax", String(latMax));
-      params.set("lngMin", String(lngMin));
-      params.set("lngMax", String(lngMax));
-    }
-    const url = `${apiBaseClean}/visits/markers?${params.toString()}`;
-
     try {
-      const res = await fetch(url, {
-        headers: { accept: "application/json" },
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`markers ${res.status}`);
-      const body = await res.json();
-      if (requestId !== backendRequestIdRef.current) return;
-      const arr = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : [];
-
-      // The backend returns {lat, lng, count, name, country, ...} which is
-      // the same shape pages/analytics.js already feeds into the `pins`
-      // prop, so reuse the same normalization path.
-      const nextPins = arr
-        .filter((m) => m && m.lat != null && m.lng != null)
-        .map((m) => {
-          const pageViews = Number(m.pageViews ?? m.count) || 0;
-          const visitorSessions = Number(m.visitorSessions ?? m.estimatedVisitors) || 0;
-          const place = m.name || m.country || m.geoAreaId || "Unknown";
-          const metric = visitorSessions > 0
-            ? `${visitorSessions} visitor sessions · ${pageViews} page views`
-            : `${pageViews} page views`;
-          return {
-            lat: Number(m.lat),
-            lng: Number(m.lng),
-            label: `${place} · ${metric}`,
-            weight: visitorSessions || pageViews || 1,
-            count: visitorSessions || pageViews || 1,
-            geoLevel: m.geoLevel,
-          };
-        });
-
-      log("fetched city pins:", arr.length, "=>", nextPins.length, "zoom=", zoomBucket);
       if (isWorld) {
-        backendWorldCompleteRef.current = arr.length < limit;
-        backendWorldAtRef.current = Date.now();
-        const unchanged = samePins(backendWorldPinsRef.current, nextPins);
-        backendWorldPinsRef.current = nextPins;
-        // An unchanged refresh keeps the same array, so nothing on the globe is rebuilt.
-        if (!unchanged) setServerPins(nextPins);
+        const result = await loadWorld(apiBaseClean, windowParam);
+        // The underlying world request can be shared with the parent dashboard.
+        if (controller.signal.aborted) return;
+        backendWorldCompleteRef.current = result.complete;
+        backendWorldAtRef.current = result.loaded;
+        backendWorldPinsRef.current = result.pins;
+        setServerPins(current => samePins(current, result.pins) ? current : result.pins);
+        // A slow first load may have completed after the camera already moved.
+        if (!result.complete && computeLevelFromAltitude(getCurrentPOV().altitude) !== "world") {
+          scheduleFetchPins();
+        }
       } else {
-        setServerPins((current) =>
-          mergePinProjections(
-            backendWorldPinsRef.current.length ? backendWorldPinsRef.current : current,
-            nextPins
-          )
-        );
+        const params = new URLSearchParams({
+          window: windowParam, projection: "metro50", level: "METRO", limit: String(MARKER_LIMIT),
+          latMin, latMax, lngMin, lngMax,
+        });
+        const res = await fetch(`${apiBaseClean}/visits/markers?${params}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("markers " + res.status);
+        const result = projectMarkers(await res.json());
+        if (controller.signal.aborted) return;
+        const merged = mergePinProjections(backendWorldPinsRef.current, result.pins);
+        setServerPins(current => samePins(current, merged) ? current : merged);
       }
     } catch (e) {
-      if (e?.name === "AbortError") return;
-      if (requestId !== backendRequestIdRef.current) return;
+      if (controller.signal.aborted) return;
+      lastFetchKeyRef.current = "";
       log("backend area fetch failed:", e?.message || e);
       // A transient viewport failure must not blank the globe. Preserve the
       // last confirmed projection and use caller-provided pins only when the
       // backend has never produced a usable baseline.
       setServerPinsError(backendWorldPinsRef.current.length === 0);
     } finally {
-      if (requestId === backendRequestIdRef.current) {
+      if (!controller.signal.aborted) {
         fetchingRef.current = false;
         if (loadingDelayRef.current) {
           clearTimeout(loadingDelayRef.current);
@@ -946,21 +724,13 @@ const RotatingGlobe = ({
         backendWorldPinsRef.current = [];
         backendWorldCompleteRef.current = false;
         backendWorldAtRef.current = 0;
-        let tries = 0;
-        const tick = () => {
-          if (!mounted) return;
-          const g = globeRef.current;
-          if (g && typeof g.pointOfView === "function") {
-            pinModeRef.current = "bootstrap";
-            setPinMode("bootstrap");
-            didAutoFocusRef.current = true;
-            fetchAreaPinsFromBackend(true);
-            return;
-          }
-          if (tries++ < 30) setTimeout(tick, 50);
-          else fetchAreaPinsFromBackend(true);
-        };
-        tick();
+        lastFetchKeyRef.current = "";
+        lastFocusKeyRef.current = "";
+        initialFetchDoneRef.current = false;
+        setInitialServerPinsReady(false);
+        setPinsLoading(false);
+        setServerPins(NO_ITEMS);
+        fetchAreaPinsFromBackend(true);
         return;
       }
       if (!sb) return;
@@ -973,9 +743,6 @@ const RotatingGlobe = ({
         if (!mounted) return;
         const g = globeRef.current;
         if (g && typeof g.pointOfView === "function") {
-          pinModeRef.current = "bootstrap";
-          setPinMode("bootstrap");
-          didAutoFocusRef.current = true;
           fetchWorldBootstrapPins();
           return;
         }
@@ -995,6 +762,31 @@ const RotatingGlobe = ({
   }, [apiBaseClean, sb, windowParam]);
 
   /* ------------------ layout / controls ------------------ */
+
+  // Lift the existing globe into the top layer, including live flags and messages.
+  // Keep the canvas mounted so changing the viewport never resets the camera.
+  useEffect(() => {
+    if (!expanded) return;
+    const el = containerRef.current.closest(".live-globe") || containerRef.current;
+    const previous = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    el.classList.add("globe-expanded");
+    if (el.showPopover) {
+      el.setAttribute("popover", "manual");
+      el.showPopover();
+    }
+    const escape = event => { if (event.key === "Escape") setExpanded(false); };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      if (el.showPopover) {
+        if (el.matches(":popover-open")) el.hidePopover();
+        el.removeAttribute("popover");
+      }
+      el.classList.remove("globe-expanded");
+      document.documentElement.style.overflow = previous;
+    };
+  }, [expanded]);
 
   // ResizeObserver
   useEffect(() => {
@@ -1024,183 +816,6 @@ const RotatingGlobe = ({
     };
   }, []);
 
-  // prevent page scroll/zoom while interacting with the globe
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const onWheel = (e) => {
-      if (e.ctrlKey) return;
-      e.preventDefault();
-      // A wheel event is always a genuine user zoom (never auto-rotate or a
-      // programmatic camera move). OrbitControls does not reliably emit its
-      // "start" event for wheel zoom, so mark the interaction here; the
-      // change/sample handlers then re-focus and re-fetch pins for the new
-      // zoom level.
-      userInteractedRef.current = true;
-    };
-
-    // iOS Safari/Chrome fire non-standard `gesturestart/change/end` events for
-    // pinch and will zoom the whole page unless we preventDefault on them.
-    // Android Chrome ignores these events (it uses `touch-action` CSS instead),
-    // so this listener is a no-op there and safe to register on all platforms.
-    // Suppressing them on iOS lets the underlying touchstart/touchmove events
-    // reach Three.js OrbitControls so two-finger pinch zooms the globe.
-    const onGesture = (e) => {
-      e.preventDefault();
-    };
-
-    // Cross-platform safety net: even with `touch-action: none` on the canvas,
-    // some iOS versions and a few Android browsers still try to scroll/zoom
-    // the page on a two-finger drag that originates inside the container
-    // (e.g. when the gesture starts on a child element without touch-action).
-    // Explicitly prevent the default for any multi-touch move so the gesture
-    // is delivered to OrbitControls as a pinch on both iOS and Android.
-    const onTouchMove = (e) => {
-      if (e.touches && e.touches.length > 1) {
-        e.preventDefault();
-      }
-    };
-
-    // A pointer drag (mouse / pen / single-finger touch) is a genuine user
-    // pan/rotate. Mark the interaction so the camera sampler starts re-fetching
-    // focused pins for the new area, even if OrbitControls' own "start" event
-    // never reaches us.
-    const onPointerDown = () => {
-      userInteractedRef.current = true;
-    };
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("pointerdown", onPointerDown, { passive: true });
-    el.addEventListener("gesturestart", onGesture, { passive: false });
-    el.addEventListener("gesturechange", onGesture, { passive: false });
-    el.addEventListener("gestureend", onGesture, { passive: false });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("pointerdown", onPointerDown);
-      el.removeEventListener("gesturestart", onGesture);
-      el.removeEventListener("gesturechange", onGesture);
-      el.removeEventListener("gestureend", onGesture);
-      el.removeEventListener("touchmove", onTouchMove);
-    };
-  }, []);
-
-  // Keep the canvas `touch-action: none` even after react-globe.gl recreates
-  // it. This is the primary mechanism that makes pinch-zoom work on Android
-  // Chrome (which has no `gesturestart` event and relies entirely on the CSS
-  // `touch-action` hint to surrender the gesture to JS). Observing the
-  // container ensures the style is re-applied whenever a new canvas is
-  // mounted, so neither iOS nor Android falls back to native page gestures.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const apply = () => {
-      const canvas = el.querySelector("canvas");
-      if (canvas) {
-        canvas.style.touchAction = "none";
-        canvas.style.webkitUserSelect = "none";
-        canvas.style.userSelect = "none";
-      }
-    };
-
-    apply();
-
-    let mo;
-    if (typeof MutationObserver !== "undefined") {
-      mo = new MutationObserver(apply);
-      mo.observe(el, { childList: true, subtree: true });
-    }
-    return () => {
-      if (mo) mo.disconnect();
-    };
-  }, [size]);
-
-  // Custom pinch-to-zoom handler for iOS and Android.
-  //
-  // OrbitControls' built-in two-finger handling is fragile: the TOUCH enum
-  // values vary across Three.js versions, react-globe.gl may reset `touches`
-  // after our setup effect runs, and `enablePan = false` can silently drop
-  // the dolly on some Android builds.
-  //
-  // Instead we drive altitude directly via globe.pointOfView() whenever two
-  // fingers are on screen:
-  //  - touchstart (2 fingers): record initial pinch distance + altitude, then
-  //    suspend OrbitControls so it cannot fight our position updates.
-  //  - touchmove  (2 fingers): compute new altitude from the pinch ratio and
-  //    push it to the globe. preventDefault() ensures the browser does not
-  //    also try to scroll or zoom the page (needed on Android Chrome + iOS).
-  //  - touchend / touchcancel: re-enable OrbitControls and re-sync zoom refs.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    let pinchActive = false;
-    let initDist = 0;
-    let initAlt = 2.2;
-
-    const getTouchDist = (touches) =>
-      Math.hypot(
-        touches[0].clientX - touches[1].clientX,
-        touches[0].clientY - touches[1].clientY
-      );
-
-    const onTouchStart = (e) => {
-      if (e.touches.length !== 2) return;
-      pinchActive = true;
-      // A two-finger pinch is a genuine user zoom; mark the interaction so the
-      // zoom sampler re-focuses and re-fetches pins when the pinch ends.
-      userInteractedRef.current = true;
-      initDist = getTouchDist(e.touches);
-      const g = globeRef.current;
-      initAlt = g?.pointOfView?.()?.altitude ?? 2.2;
-      // Suspend OrbitControls so it cannot fight our manual altitude updates.
-      const ctrl = getControls(g);
-      if (ctrl) ctrl.enabled = false;
-    };
-
-    const onTouchMove = (e) => {
-      if (!pinchActive || e.touches.length !== 2) return;
-      e.preventDefault();
-      const d = getTouchDist(e.touches);
-      if (!d || !initDist) return;
-      // initDist/d > 1 => fingers spread => zoom in (lower altitude)
-      const newAlt = Math.max(minAltitudeRef.current, Math.min(4.5, initAlt * (initDist / d)));
-      const g = globeRef.current;
-      if (g?.pointOfView) {
-        const { lat, lng } = g.pointOfView();
-        g.pointOfView({ lat, lng, altitude: newAlt });
-      }
-    };
-
-    const onTouchEnd = (e) => {
-      if (!pinchActive) return;
-      if (e.touches.length < 2) {
-        pinchActive = false;
-        const g = globeRef.current;
-        const ctrl = getControls(g);
-        if (ctrl) ctrl.enabled = true;
-        // Re-sync zoom-tracking refs so pin density updates correctly.
-        setTimeout(() => sampleCameraToRefs(true), 0);
-      }
-    };
-
-    // touchstart passive: we never call preventDefault here, so passive is fine.
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
-
-    return () => {
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const getCamera = (g) => {
     try {
@@ -1229,10 +844,12 @@ const RotatingGlobe = ({
         tileSyncTimerRef.current = setTimeout(() => {
           tileSyncTimerRef.current = null;
           syncTileLayer(true);
-        }, TILE_SYNC_MS);
+        }, TILE_SYNC_MS - (now - lastTileSyncRef.current));
       }
       return;
     }
+    clearTimeout(tileSyncTimerRef.current);
+    tileSyncTimerRef.current = null;
     lastTileSyncRef.current = now;
 
     const camera = getCamera(g);
@@ -1257,6 +874,7 @@ const RotatingGlobe = ({
     const pov = getCurrentPOV();
     const next = layer.sync({
       camera,
+      zoomInProgress: motionRef.current?.zooming,
       altitude: pov.altitude,
       latitude: pov.lat,
       viewportHeight: canvas.height,
@@ -1264,141 +882,76 @@ const RotatingGlobe = ({
       baseTexture,
     });
 
-    const controls = getControls(g);
-    if (next.minAltitude !== minAltitudeRef.current) {
-      minAltitudeRef.current = next.minAltitude;
-      if (controls) controls.minDistance = GLOBE_RADIUS * (1 + next.minAltitude);
-    }
+    motionRef.current?.setImageryFloor(next.minAltitude);
+    setAreaView(showsApproximateAreas(pov.altitude, camera.fov, canvas.clientHeight));
     setHdCredit(Boolean(next.credit));
     setRingAltitude(ringAltitudeFor(pov.altitude));
 
-    const container = containerRef.current;
-    if (container) {
-      const cell = cellPixels(pov.altitude, camera.fov, canvas.clientHeight || canvas.height);
-      container.style.setProperty("--rg-cell", `${Math.round(Math.min(cell, 4000))}px`);
-      const approx = cell >= APPROX_MIN_PX;
-      if (approx !== approxRef.current) {
-        approxRef.current = approx;
-        container.dataset.approx = approx ? "1" : "";
-      }
-    }
   };
 
-  const scheduleStableCommit = () => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(() => {
-      setStableZoomLevel(computeLevelFromAltitude(getCurrentPOV().altitude));
-    }, DEBOUNCE_MS);
-  };
-
-  const sampleCameraToRefs = (force = false) => {
-    const now = performance.now();
-    if (!force && now - lastSampleAtRef.current < 90) return;
-    lastSampleAtRef.current = now;
-
-    const g = globeRef.current;
-    const cam = getCamera(g);
-    if (!cam?.position) return;
-
-    const controls = getControls(g);
-
-    const dist =
-      typeof cam.position.length === "function"
-        ? cam.position.length()
-        : Math.sqrt(cam.position.x ** 2 + cam.position.y ** 2 + cam.position.z ** 2);
-
-    const minD = Number(controls?.minDistance ?? minDistanceRef.current);
-    const maxD = Number(controls?.maxDistance ?? maxDistanceRef.current);
-    minDistanceRef.current = minD;
-    maxDistanceRef.current = maxD;
-
-    const safeMin = Math.max(1, Math.min(minD, maxD - 1));
-    const safeMax = Math.max(safeMin + 1, maxD);
-
-    const z =
-      (Math.log(clamp(dist, safeMin, safeMax)) - Math.log(safeMin)) /
-      (Math.log(safeMax) - Math.log(safeMin));
-
-    const zBucket = Math.round(z * 100) / 100;
-
-    if (liveZoomRef.current !== zBucket) {
-      liveZoomRef.current = zBucket;
-      scheduleStableCommit();
-    }
-
-    // Re-fetch focused pins whenever the *visible window* changes — either the
-    // zoom bucket (wheel / pinch) or the camera center (drag / rotate). We
-    // build a coarse key from the current POV + zoom bucket and only act when
-    // it changes; the backend fetch itself also dedups by (level + rounded
-    // lat/lng), so this stays cheap. Guarded by userInteractedRef so the
-    // initial bootstrap view is left untouched until the user interacts.
-    if (userInteractedRef.current) {
-      const pov = getCurrentPOV();
-      const focusKey = `${Math.round(pov.lat * 10) / 10}|${Math.round(pov.lng * 10) / 10}|${zBucket}`;
-      if (focusKey !== lastFocusKeyRef.current) {
-        lastFocusKeyRef.current = focusKey;
-        if (pinModeRef.current !== "focused") {
-          pinModeRef.current = "focused";
-          setPinMode("focused");
-        }
-        scheduleFetchPins(false);
-      }
-    }
-  };
-
-  // Setup controls + initial POV
+  // The animation listeners stay mounted when the time range changes, but
+  // must always schedule a read for the latest window.
   useEffect(() => {
-    const g = globeRef.current;
-    if (!g) return;
+    currentFetch.current = () => {
+      if (!userInteractedRef.current || (!sb && !apiBaseClean)) return;
+      if (apiBaseClean && backendWorldCompleteRef.current &&
+          Date.now() - backendWorldAtRef.current < WORLD_REFRESH_MS) return;
+      const pov = getCurrentPOV();
+      const key = [computeLevelFromAltitude(pov.altitude), Math.round(pov.lat), Math.round(pov.lng)].join("|");
+      if (key === lastFocusKeyRef.current && fetchingRef.current) return;
+      lastFocusKeyRef.current = key;
+      scheduleFetchPins();
+    };
+  });
 
-    try {
-      if (typeof g.pointOfView === "function") {
-        g.pointOfView({ lat: 15, lng: 0, altitude: 2.2 }, 0);
-      }
-
-      const controls = getControls(g);
-      if (controls) {
-        controls.enableZoom = true;
-        controls.enableRotate = true;
-        controls.enablePan = false;
-
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.08;
-
-        // Start auto-rotate after initial pins fetch to avoid “random init POV”
-        controls.autoRotate = false;
-        controls.autoRotateSpeed = AUTO_ROTATE_SPEED;
-
-        controls.minDistance = GLOBE_RADIUS * (1 + minAltitudeRef.current);
-        controls.maxDistance = 2200;
-        controls.zoomSpeed = 0.9;
-
-        // Ensure two-finger gestures on touch devices (iOS Safari/Chrome and
-        // Android Chrome/Firefox/Samsung Internet) are interpreted as DOLLY
-        // (pinch zoom) on the globe instead of the OrbitControls default of
-        // DOLLY_PAN — pan is disabled here, so without this override the
-        // pinch could be silently dropped on some Android builds.
-        // THREE.TOUCH enums: ROTATE=0, PAN=1, DOLLY_PAN=2, DOLLY_ROTATE=3.
-        try {
-          if (controls.touches) {
-            controls.touches.ONE = 0;            // one finger -> rotate
-            controls.touches.TWO = 3;            // two fingers -> dolly + rotate (no pan)
-          }
-        } catch {}
-      }
-    } catch {}
-
-    // Initial sampling is separate from data loading. The source-discovery
-    // effect owns the first fetch so startup cannot launch competing requests.
-    setTimeout(() => {
-      sampleCameraToRefs(true);
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = setTimeout(() => {
-        setStableZoomLevel(computeLevelFromAltitude(getCurrentPOV().altitude));
-      }, 0);
-    }, 0);
+  useEffect(() => {
+    const globe = globeRef.current;
+    if (!globe) return;
+    const scene = globe.scene();
+    const layer = createPinLayer(pinCanvasRef.current, GLOBE_RADIUS);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const after = scene.onAfterRender;
+    scene.onAfterRender = function (...args) {
+      after?.apply(this, args);
+      if (Number.isFinite(globeReadyAtRef.current)) layer.draw(globe.camera(), reduced.matches);
+    };
+    layerRef.current = layer;
+    const motion = bindGlobeMotion(globe, {
+      onInteract: () => { userInteractedRef.current = true; },
+      onMove: auto => {
+        // World-view auto rotation needs neither viewport reads nor a tile traversal.
+        if (!auto || tileLayerRef.current?.active) syncTileLayer();
+        if (!auto) currentFetch.current?.();
+      },
+      onSettle: () => {
+        syncTileLayer(true);
+        currentFetch.current?.();
+      },
+    });
+    motionRef.current = motion;
+    return () => {
+      scene.onAfterRender = after;
+      layerRef.current = null;
+      motion.dispose();
+      motionRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { layerRef.current?.setPins(normalizedPins, windowParam); }, [normalizedPins, windowParam]);
+  useEffect(() => {
+    layerRef.current?.resize(size.w, size.h);
+    motionRef.current?.resize(size.w, size.h);
+  }, [size]);
+  const pinsReady = !apiBaseClean || normalizedPins.length > 0 || initialServerPinsReady;
+  useEffect(() => {
+    if (ready && pinsReady) motionRef.current?.ready();
+  }, [ready, pinsReady]);
+  useEffect(() => {
+    if (ready) syncTileLayer(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
 
   // Close-up imagery: a tile shell above the base texture that switches on as
   // the camera zooms in (src/lib/globeTileLayer.mjs).
@@ -1425,6 +978,7 @@ const RotatingGlobe = ({
           scene,
           renderer,
           baseTextureWidth: globeTexture.width,
+          onAvailable: () => { if (!cancelled) syncTileLayer(); },
         });
       } catch (e) {
         // Without tiles the globe keeps its base texture and today's zoom limit.
@@ -1472,6 +1026,10 @@ const RotatingGlobe = ({
       const upgrade = () => {
         idleHandle = null;
         if (cancelled) return;
+        if (motionRef.current?.zooming) {
+          upgradeTimer = setTimeout(upgrade, 400);
+          return;
+        }
         loadBaseTexture(DETAILED_GLOBE_TEXTURE.url, renderer).then((texture) => {
           const mesh = findGlobeMesh();
           if (cancelled || !texture || !mesh) {
@@ -1529,171 +1087,7 @@ const RotatingGlobe = ({
   }, [size]);
 
 
-  // Enable auto-rotate once after initial server fetch (keeps init stable)
-  useEffect(() => {
-    if (!apiBaseClean && !sb) return;
-    if (!initialFetchDoneRef.current) return;
-    if (userInteractedRef.current) return;
 
-    const g = globeRef.current;
-    const controls = getControls(g);
-    if (!controls) return;
-
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = autoRotateSpeedAt(getCurrentPOV().altitude);
-  }, [serverPins, sb, apiBaseClean]);
-  // Stop auto-rotate once user interacts, and continuously sample the camera
-  // so BOTH zoom (wheel / pinch) and pan (drag / rotate) re-fetch focused
-  // pins. react-globe.gl creates the OrbitControls instance asynchronously, so
-  // we poll until it exists before attaching listeners — otherwise the
-  // listeners would silently never attach (which is exactly why dragging
-  // previously never triggered a re-fetch). An always-on interval sampler is
-  // the version-independent safety net: it works even if OrbitControls never
-  // emits its start/change/end events.
-  useEffect(() => {
-    let attached = null;
-    let pollTimer = null;
-    let cancelled = false;
-
-    const clearInactivityTimer = () => {
-      if (inactivityTimerRef.current) {
-        clearTimeout(inactivityTimerRef.current);
-        inactivityTimerRef.current = null;
-      }
-    };
-
-    const scheduleAutoRotateResume = () => {
-      clearInactivityTimer();
-      inactivityTimerRef.current = setTimeout(() => {
-        if (attached) {
-          attached.autoRotate = true;
-          attached.autoRotateSpeed = autoRotateSpeedAt(getCurrentPOV().altitude);
-        }
-      }, 2000);
-    };
-
-    // Always-on sampler. sampleCameraToRefs is throttled (90ms) and early-exits
-    // when nothing changed, so this is cheap. It is the single source of truth
-    // for "camera moved -> maybe re-fetch". It also keeps the tile layer in
-    // step if a camera move never produced a "change" event.
-    const autoTimer = setInterval(() => {
-      sampleCameraToRefs(false);
-      syncTileLayer(false);
-    }, 200);
-
-    const onStart = () => {
-      userInteractedRef.current = true;
-      if (attached) {
-        attached.autoRotate = false;
-        attached.autoRotateSpeed = 0;
-      }
-      clearInactivityTimer();
-      sampleCameraToRefs(true);
-    };
-
-    const onChange = () => {
-      // Zooming without a "start" event (wheel) keeps spinning; match the pace.
-      if (attached?.autoRotate) attached.autoRotateSpeed = autoRotateSpeedAt(getCurrentPOV().altitude);
-      sampleCameraToRefs(false);
-      syncTileLayer(false);
-    };
-
-    const onEnd = () => {
-      if (!userInteractedRef.current) return;
-      sampleCameraToRefs(true);
-      scheduleAutoRotateResume();
-    };
-
-    const attach = (controls) => {
-      attached = controls;
-      controls.addEventListener("start", onStart);
-      controls.addEventListener("change", onChange);
-      controls.addEventListener("end", onEnd);
-    };
-
-    const tryAttach = () => {
-      if (cancelled) return;
-      const controls = getControls(globeRef.current);
-      if (controls) {
-        attach(controls);
-        return;
-      }
-      pollTimer = setTimeout(tryAttach, 80);
-    };
-    tryAttach();
-
-    return () => {
-      cancelled = true;
-      if (pollTimer) clearTimeout(pollTimer);
-      if (attached) {
-        attached.removeEventListener("start", onStart);
-        attached.removeEventListener("change", onChange);
-        attached.removeEventListener("end", onEnd);
-      }
-      clearInterval(autoTimer);
-      clearInactivityTimer();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sb, apiBaseClean]);
-
-  // Auto-focus once when pins arrive (prevents "pins on back side" == looks empty)
-  useEffect(() => {
-    const g = globeRef.current;
-    if (!g) return;
-    if (!normalizedPins.length) return;
-    if (apiBaseClean) return; // API bootstrap intentionally keeps the world view.
-    if (sb && !serverPins.length) return; // wait for server pins to avoid wrong init jump
-    if (userInteractedRef.current) return;
-    if (didAutoFocusRef.current) return;
-
-    const p = normalizedPins[0];
-    didAutoFocusRef.current = true;
-
-    try {
-      if (typeof g.pointOfView === "function") {
-        g.pointOfView({ lat: p.lat, lng: p.lng, altitude: 2.05 }, 900);
-      }
-    } catch {}
-
-    setTimeout(() => sampleCameraToRefs(true), 60);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinsSig]);
-
-  const displayPins = useMemo(() => {
-    // The backend projection deduplicates exact geo areas. This second,
-    // presentation-only pass combines nearby cities by great-circle distance
-    // so dense metros remain legible. The threshold narrows as users zoom in;
-    // no city names or coordinates are encoded in the policy.
-    return buildDisplayPins(normalizedPins, stableZoomLevel);
-  }, [normalizedPins, stableZoomLevel]);
-
-  // HTML marker element (kept lightweight).
-  //
-  // Layout, in screen space, is a classic Apple-Maps "drop pin":
-  //
-  //          ●   ← coloured circle (the "head")
-  //          │   ← tail
-  //          ▼   ← tip touches the geo coord
-  //
-  // IMPORTANT anchoring detail: three-globe renders these via three.js'
-  // `CSS2DRenderer`, which sets the OUTER element's `transform` to
-  // `translate(-50%,-50%) translate(xpx,ypx)` on every frame — i.e. it
-  // force-centres the outer element on the projected (lat,lng) pixel and
-  // clobbers any `transform` we set on it. So we CANNOT move the anchor
-  // by transforming the wrapper.
-  //
-  // Instead we keep the wrapper centred (as the renderer insists) and put
-  // the actual pin graphic in an INNER element anchored by its BOTTOM at
-  // the wrapper's centre (`bottom: 50%`). That puts the tail tip exactly
-  // on the geo coord while the head + tail rise above it.
-  //
-  // The earlier versions centred the circle on the coord and dangled the
-  // tail BELOW it, so coastal-city pins (Shanghai, Hong Kong, Fulham,
-  // Driffield, the Florida metros, …) looked like they were floating in
-  // the adjacent sea because the visible tail extended ~15px past the
-  // coastline into the water.
-  const PIN_HEAD = 14; // diameter of the circle (px)
-  const PIN_TAIL = 16; // length of the tail / stem (px)
 
   const flagElement = (d) => {
     const key = `flag|${d.id}`;
@@ -1737,77 +1131,11 @@ const RotatingGlobe = ({
     return wrap;
   };
 
-  const htmlElement = (d) => {
-    if (d?.kind === "flag") return flagElement(d);
-    const lat = Number(d?.lat);
-    const lng = Number(d?.lng);
-    const label = String(d?.label || "Unknown");
-    const key = `${lat.toFixed(4)}|${lng.toFixed(4)}|${label}`;
-
-    const cached = elCacheRef.current.get(key);
-    if (cached) return cached;
-
-    // Outer wrapper: CSS2DRenderer centres THIS on the coord. Give it a
-    // zero footprint so it acts purely as the anchor point; the visible
-    // pin lives in `inner`, positioned relative to this centre.
-    const wrap = document.createElement("div");
-    wrap.style.position = "relative";
-    wrap.style.width = "0";
-    wrap.style.height = "0";
-    wrap.style.pointerEvents = "none";
-    wrap.title = label;
-
-    // Close up, the pin gives way to a soft disc covering its whole cell.
-    const area = document.createElement("div");
-    area.className = "rg-pin-area";
-    wrap.appendChild(area);
-
-    // Inner pin: anchored so its BOTTOM edge (the tail tip) sits on the
-    // wrapper centre == the geo coord, and horizontally centred.
-    const inner = document.createElement("div");
-    inner.className = "rg-pin-point";
-    inner.style.position = "absolute";
-    inner.style.left = "0";
-    inner.style.bottom = "0"; // bottom edge at wrapper centre (the coord)
-    inner.style.width = `${PIN_HEAD}px`;
-    inner.style.height = `${PIN_HEAD + PIN_TAIL}px`;
-    inner.style.transform = "translateX(-50%)"; // centre horizontally on coord
-
-    const head = document.createElement("div");
-    head.style.position = "absolute";
-    head.style.left = "0";
-    head.style.top = "0";
-    head.style.width = `${PIN_HEAD}px`;
-    head.style.height = `${PIN_HEAD}px`;
-    head.style.borderRadius = "999px";
-    head.style.background = "#f97316";
-    head.style.border = "2px solid rgba(255,255,255,0.95)";
-    head.style.boxShadow = "0 6px 14px rgba(0,0,0,0.25)";
-
-    const tail = document.createElement("div");
-    tail.style.position = "absolute";
-    tail.style.left = "50%";
-    tail.style.top = `${PIN_HEAD}px`;
-    tail.style.width = "3px";
-    tail.style.height = `${PIN_TAIL}px`;
-    tail.style.background = "rgba(249,115,22,0.85)";
-    tail.style.borderRadius = "2px";
-    tail.style.transform = "translateX(-50%)";
-    tail.style.boxShadow = "0 6px 10px rgba(0,0,0,0.15)";
-
-    inner.appendChild(head);
-    inner.appendChild(tail);
-    wrap.appendChild(inner);
-
-    elCacheRef.current.set(key, wrap);
-    return wrap;
-  };
 
   const flagItems = useMemo(() => (Array.isArray(flags) ? flags : [])
     .filter((f) => f && Number.isFinite(Number(f.lat)) && Number.isFinite(Number(f.lng)) && f.id != null)
     .slice(0, 300)
     .map((f) => ({ ...f, lat: Number(f.lat), lng: Number(f.lng), kind: "flag" })), [flags]);
-  const htmlItems = useMemo(() => [...displayPins, ...flagItems], [displayPins, flagItems]);
 
   // Arrivals ripple out from their city; people already here glow softly.
   const ringItems = useMemo(() => [
@@ -1844,12 +1172,9 @@ const RotatingGlobe = ({
         return;
       }
       userInteractedRef.current = true;
-      clearTimeout(inactivityTimerRef.current);
-      controls.autoRotate = false;
-      controls.autoRotateSpeed = 0;
       const altitude = Math.min(getCurrentPOV().altitude || 2.2, 1.9);
       const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1100;
-      g.pointOfView({ lat, lng, altitude }, duration);
+      motionRef.current?.fly({ lat, lng, altitude }, duration);
       timer = setTimeout(() => {
         const position = getCurrentPOV();
         const longitudeGap = Math.abs(((position.lng - lng + 540) % 360) - 180);
@@ -1869,21 +1194,14 @@ const RotatingGlobe = ({
 
   // prevent cache growing forever
   useEffect(() => {
-    const keep = new Set(displayPins.map((p) =>
-      `${p.lat.toFixed(4)}|${p.lng.toFixed(4)}|${String(p.label || "Unknown")}`
-    ));
-    flagItems.forEach((f) => keep.add(`flag|${f.id}`));
-    const map = elCacheRef.current;
-    if (map.size > 1400) {
-      for (const k of map.keys()) {
-        if (!keep.has(k)) map.delete(k);
-      }
+    const keep = new Set(flagItems.map(f => "flag|" + f.id));
+    for (const key of elCacheRef.current.keys()) {
+      if (!keep.has(key)) elCacheRef.current.delete(key);
     }
-  }, [displayPins, flagItems]);
+  }, [flagItems]);
 
   useEffect(() => {
     return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       if (fetchTimerRef.current) clearTimeout(fetchTimerRef.current);
       if (loadingDelayRef.current) clearTimeout(loadingDelayRef.current);
       backendAbortRef.current?.abort();
@@ -1893,6 +1211,7 @@ const RotatingGlobe = ({
   return (
     <div
       ref={containerRef}
+      className={`globe-surface${size.w < 540 ? " narrow" : ""}${size.w < 306 ? " tiny" : ""}`}
       style={{
         width: "100%",
         height: "100%",
@@ -1902,8 +1221,7 @@ const RotatingGlobe = ({
         cursor: picking ? "crosshair" : undefined,
       }}
     >
-      <style>{PIN_AREA_CSS}</style>
-      {pinsLoading && (
+      {pinsLoading && !normalizedPins.length && (
         <div
           style={{
             position: "absolute",
@@ -1927,18 +1245,18 @@ const RotatingGlobe = ({
 
       <GlobeLib
         ref={globeRef}
-        // The library's initial 1.2s mesh rotation is independent of camera position.
-        onGlobeReady={() => { globeReadyAtRef.current = Date.now() + 1250; }}
+        animateIn={false}
+        onGlobeReady={() => { globeReadyAtRef.current = Date.now(); setReady(true); }}
         width={size.w}
         height={size.h}
         backgroundColor="rgba(0,0,0,0)"
         globeImageUrl={globeTexture.url}
-        htmlElementsData={htmlItems}
-        htmlLat={(d) => d.lat}
-        htmlLng={(d) => d.lng}
-        htmlElement={htmlElement}
+        htmlElementsData={flagItems}
+        htmlLat="lat"
+        htmlLng="lng"
+        htmlElement={flagElement}
         htmlTransitionDuration={0}
-        ringsData={ringItems}
+        ringsData={areaView ? NO_ITEMS : ringItems}
         ringLat={(d) => d.lat}
         ringLng={(d) => d.lng}
         ringColor={ringColor}
@@ -1949,8 +1267,55 @@ const RotatingGlobe = ({
         onGlobeClick={picking && onPickLocation ? ({ lat, lng }) => onPickLocation({ lat, lng }) : undefined}
       />
 
+      <canvas ref={pinCanvasRef} className="pin-layer" aria-hidden="true" />
+      <div className="globe-controls" role="group" aria-label="Globe controls">
+        <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => motionRef.current?.zoom(0.64)}>
+          <Plus size={18} />
+        </button>
+        <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => motionRef.current?.zoom(1 / 0.64)}>
+          <Minus size={18} />
+        </button>
+        <button type="button" aria-label="Reset globe view" title="Reset globe view" onClick={() => motionRef.current?.reset()}>
+          <RotateCcw size={16} />
+        </button>
+        <button type="button" aria-label={expanded ? "Exit expanded view" : "Expand globe"}
+          title={expanded ? "Exit expanded view" : "Expand globe"} onClick={() => setExpanded(v => !v)}>
+          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
+      </div>
+      <style jsx>{`
+        .globe-surface { min-width: 0; min-height: 0; }
+        :global(.globe-expanded) {
+          position: fixed !important; inset: 0; width: 100vw !important; height: 100vh !important;
+          height: 100dvh !important; padding: 0; margin: 0; border: 0; z-index: 100000;
+          background: #101f31; color: white; overflow: hidden;
+        }
+        .pin-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        .globe-controls {
+          display: flex; flex-direction: column; position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+          border-radius: 8px; background: rgba(12,23,38,.84); color: white; border: 1px solid rgba(255,255,255,.22);
+          box-shadow: 0 2px 8px rgba(0,0,0,.18); z-index: 4;
+        }
+        .globe-controls button {
+          display: grid; place-items: center; width: 36px; height: 36px; min-width: 0; min-height: 0;
+          margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: white;
+          box-shadow: none; cursor: pointer; touch-action: manipulation; transition: background .14s;
+        }
+        .globe-controls button::before, .globe-controls button::after { content: none; }
+        .globe-controls button:hover, .globe-controls button:focus-visible { background: #334960; color: white; }
+        .globe-controls button:focus-visible { outline: 2px solid #a7eada; }
+        @media (pointer: coarse) { .globe-controls button { width: 44px; height: 44px; } }
+        .narrow .globe-controls {
+          flex-direction: row; top: auto; bottom: max(10px, env(safe-area-inset-bottom)); transform: none;
+        }
+        .narrow .globe-credit { bottom: calc(60px + env(safe-area-inset-bottom)) !important; max-width: calc(100% - 16px) !important; }
+        .tiny .globe-controls { bottom: 50px; }
+        .tiny .globe-credit { bottom: 105px !important; }
+      `}</style>
+
       {hdCredit && (
         <div
+          className="globe-credit"
           style={{
             position: "absolute",
             right: 8,

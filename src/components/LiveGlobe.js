@@ -165,7 +165,7 @@ export default function LiveGlobe({ globeProps = {}, compact = false }) {
       )}
 
       <style jsx>{`
-        .live-globe { position: relative; width: 100%; height: 100%; }
+        .live-globe { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; }
         .live-globe button::before, .live-globe button::after { content: none; display: none; }
         .live-globe :global(button.globe-flag::before), .live-globe :global(button.globe-flag::after) { content: none; display: none; }
         .live-globe :global(button.globe-flag:hover) { transform: translateX(-50%) scale(1.25) !important; }

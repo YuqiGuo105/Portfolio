@@ -12,6 +12,7 @@
 
 import { liveOrBackup, valkeyJsonStore } from "../../../src/lib/server/monitoringSnapshot.mjs";
 import { valkeyClient } from "../../../src/lib/rateLimiter";
+import { visitorAreas } from "../../../src/lib/server/visitorAreas.mjs";
 
 // The three reads the home page makes. Their last good answer is kept in Valkey: when the
 // aggregator is slow (it starts from zero after a quiet period) or down, a visitor gets that
@@ -38,16 +39,25 @@ export default async function handler(req, res) {
   if (!subPath.startsWith("visits/")) {
     return res.status(404).json({ error: "not_found" });
   }
+  const markers = subPath === "visits/markers" || subPath === "visits/markers/area";
+  if (!/^visits\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(subPath)) {
+    return res.status(404).json({ error: "not_found" });
+  }
 
   // Rebuild query string without the catch-all `path` param.
   const search = new URLSearchParams();
   for (const [k, v] of Object.entries(req.query)) {
     if (k === "path") continue;
+    if (markers && k !== "window" && k !== "days") continue;
     if (Array.isArray(v)) v.forEach((vv) => search.append(k, vv));
     else if (v != null) search.append(k, String(v));
   }
   const qs = search.toString();
-  const url = `${UPSTREAM}/api/public/${subPath}${qs ? `?${qs}` : ""}`;
+  const resource = markers ? "visits/markers" : subPath;
+  const key = `${resource}${qs ? `?${qs}` : ""}`;
+  // Never pass a caller's bounds/limit to the underlying city projection.
+  if (markers) search.set("level", "METRO");
+  const url = `${UPSTREAM}/api/public/${resource}?${search}`;
 
   const upstream = async () => {
     const upstreamRes = await fetch(url, {
@@ -55,15 +65,19 @@ export default async function handler(req, res) {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
+    if (markers) {
+      if (!upstreamRes.ok) throw new Error("markers unavailable");
+      const areas = visitorAreas(await upstreamRes.json());
+      return { status: 200, type: "application/json", body: JSON.stringify(areas) };
+    }
     return { status: upstreamRes.status, type: upstreamRes.headers.get("content-type") || "application/json", body: await upstreamRes.text() };
   };
-  const key = `${subPath}${qs ? `?${qs}` : ""}`;
 
   try {
     let answer, source = "live";
     if (req.method === "GET" && BACKED_UP.has(key)) {
       // Only a successful answer is worth keeping; anything else counts as a failed read.
-      ({ value: answer, source } = await liveOrBackup({ key, store: backups, load: async () => {
+      ({ value: answer, source } = await liveOrBackup({ key: markers ? "metro50:" + key : key, store: backups, load: async () => {
         const live = await upstream();
         if (live.status !== 200) throw Object.assign(new Error(`upstream ${live.status}`), { answer: live });
         return live;
@@ -77,6 +91,16 @@ export default async function handler(req, res) {
     // A backup is not cached: the next request should get the live answer.
     res.setHeader("cache-control", source === "live" ? "public, max-age=30, s-maxage=60, stale-while-revalidate=120" : "no-store");
     res.setHeader("x-cache", source === "live" ? "LIVE" : "BACKUP");
+    if (markers) {
+      const { latMin, latMax, lngMin, lngMax, limit } = req.query;
+      let areas = JSON.parse(answer.body);
+      if ([latMin, latMax, lngMin, lngMax].every(v => Number.isFinite(Number(v)))) {
+        areas = areas.filter(({ lat, lng }) => lat >= +latMin && lat <= +latMax &&
+          (+lngMin <= +lngMax ? lng >= +lngMin && lng <= +lngMax : lng >= +lngMin || lng <= +lngMax));
+      }
+      if (Number.isInteger(+limit) && +limit > 0) areas = areas.slice(0,+limit);
+      return res.json(areas);
+    }
     return res.send(answer.body);
   } catch (err) {
     if (err.answer) {
@@ -85,6 +109,6 @@ export default async function handler(req, res) {
       res.setHeader("cache-control", "no-store");
       return res.send(err.answer.body);
     }
-    return res.status(502).json({ error: "upstream_unreachable", detail: err.message });
+    return res.status(502).json({ error: "upstream_unreachable", ...(markers ? {} : { detail: err.message }) });
   }
 }

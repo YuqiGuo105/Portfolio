@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLAG_EMOJIS, FlagError, cleanMessage, createFlagsHandler, publicFlag, validateFlag } from '../src/lib/globeFlags.mjs';
 import { cleanPeer, requestGeo } from '../src/lib/requestGeo.mjs';
+import { visitorArea } from '../src/lib/server/visitorAreas.mjs';
 import { APPROX_CELL_KM, APPROX_MIN_PX, MARKER_LIMIT, WORLD_REFRESH_MS, cellPixels, pinRequestFor, showsApproximateAreas } from '../src/lib/globePins.mjs';
 
 const geo = { lat: 31.2, lng: 121.5, city: 'Shanghai', country: 'CN' };
@@ -25,7 +26,12 @@ test('edge geo headers become a rounded, city-level location; missing headers me
 });
 
 test('emoji-only flags are approved at once and use the visitor city; notes wait for review', () => {
-  assert.deepEqual(validateFlag({ emoji: '🚩' }, geo), { lat: 31.2, lng: 121.5, emoji: '🚩', message: null, city: 'Shanghai', country: 'CN', status: 'approved' });
+  const area = visitorArea(geo.lat,geo.lng);
+  const created = validateFlag({ emoji: '🚩' }, geo);
+  assert.deepEqual(created, { ...area, emoji: '🚩', message: null, city: 'Shanghai', country: 'CN', status: 'approved' });
+  const old = publicFlag({id:1, emoji:'🚩', ...geo});
+  assert.deepEqual([old.lat,old.lng],[area.lat,area.lng]);
+  assert.notDeepEqual([old.lat,old.lng],[geo.lat,geo.lng]);
   const noted = validateFlag({ emoji: '👋', message: '  Hello   from Shanghai ' }, geo);
   assert.equal(noted.status, 'pending');
   assert.equal(noted.message, 'Hello from Shanghai');
@@ -33,7 +39,7 @@ test('emoji-only flags are approved at once and use the visitor city; notes wait
 
 test('a spot picked on the globe is rounded and does not carry the visitor city', () => {
   const flag = validateFlag({ emoji: '🐼', lat: 48.85661, lng: 2.35222 }, geo);
-  assert.deepEqual([flag.lat, flag.lng, flag.city, flag.country], [48.9, 2.4, null, null], 'about 11 km, like pins');
+  assert.deepEqual([flag.lat, flag.lng, flag.city, flag.country], [48.9, 2.4, null, null], 'hand-picked spot, not a visitor location');
   assert.throws(() => validateFlag({ emoji: '🐼', lat: 10 }, geo), { code: 'invalid_location' });
   assert.throws(() => validateFlag({ emoji: '🐼', lat: 100, lng: 0 }, geo), { code: 'invalid_location' });
   assert.throws(() => validateFlag({ emoji: '🐼', lat: true, lng: 0 }, geo), { code: 'invalid_location' });
@@ -117,23 +123,23 @@ test('presence from other browsers is reduced to rounded, bounded city fields', 
   assert.equal(cleanPeer({ lat: 1, lng: 1, city: 'x'.repeat(200) }).city.length, 60);
 });
 
-test('flags already stored more precisely still leave the server rounded to about 11 km', () => {
+test('manually placed flags already stored more precisely still leave the server rounded to about 11 km', () => {
   const flag = publicFlag({ id: 7, lat: 39.0997, lng: -94.5786, emoji: '🚩', created_at: 't' });
   assert.deepEqual([flag.lat, flag.lng], [39.1, -94.6]);
 });
 
-test('close up, visitor pins become approximate areas the size of their 11 km cell', () => {
-  assert.equal(APPROX_CELL_KM, 11.1);
+test('close up, visitor pins become approximate areas spanning 50 miles', () => {
+  assert.equal(APPROX_CELL_KM, 50 * 1.609344);
   // The dashboard globe, about 480 px tall with three-globe's 50° field of view.
-  assert.ok(cellPixels(2.2, 50, 480) < 2, 'a dot from the default view');
+  assert.ok(cellPixels(2.2, 50, 480) < 4, 'a dot from the default view');
   assert.equal(showsApproximateAreas(2.2, 50, 480), false);
   assert.equal(showsApproximateAreas(0.3, 50, 480), false, 'regional views keep pins');
   const closest = cellPixels(0.0022, 50, 480); // the EOxCloudless close-up limit
   assert.ok(closest > 300, `cell ${closest} px at the closest view`);
   assert.equal(showsApproximateAreas(0.0022, 50, 480), true);
-  // The switch happens where the cell outgrows a pin, at roughly 140 km up.
+  // A needle is gone by the time an area spans 40 CSS pixels.
   const switchAltitude = (APPROX_CELL_KM * 480) / (APPROX_MIN_PX * 2 * 6371 * Math.tan((25 * Math.PI) / 180));
-  assert.ok(switchAltitude > 0.015 && switchAltitude < 0.03, `switch at ${switchAltitude}`);
+  assert.ok(switchAltitude > 0.15 && switchAltitude < 0.17, `switch at ${switchAltitude}`);
   assert.equal(cellPixels(0, 50, 480), 0);
   assert.equal(cellPixels(1, 50, 0), 0);
 });

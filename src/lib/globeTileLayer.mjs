@@ -278,6 +278,7 @@ export function createGlobeTileLayer({
   baseTextureWidth,
   tileUrl = globeTileUrl,
   probeHd = probeHdImagery,
+  onAvailable = () => {},
 } = {}) {
   if (!scene || typeof scene.add !== "function") return null;
 
@@ -306,7 +307,10 @@ export function createGlobeTileLayer({
     objects.forEach((object) => {
       prepareTile(object, anisotropy, shared, baseZoom);
       if (object?.material?.userData?.globeTile) {
-        tileArrived = true;
+        if (!tileArrived) {
+          tileArrived = true;
+          queueMicrotask(onAvailable);
+        }
         fadeIn(object);
       }
     });
@@ -360,7 +364,8 @@ export function createGlobeTileLayer({
         hd = "probing";
         Promise.resolve()
           .then(probeHd)
-          .then((ok) => { hd = ok ? "ready" : "off"; }, () => { hd = "off"; });
+          .then((ok) => { hd = ok ? "ready" : "off"; }, () => { hd = "off"; })
+          .then(onAvailable);
       }
     } else {
       engine.tileUrl = undefined;
@@ -371,7 +376,8 @@ export function createGlobeTileLayer({
   };
 
   return {
-    sync({ camera, altitude, latitude = 0, viewportHeight, baseTexture = null }) {
+    get active() { return state.active; },
+    sync({ camera, altitude, latitude = 0, viewportHeight, baseTexture = null, zoomInProgress }) {
       if (baseTexture !== shared.uBaseMap.value) {
         shared.uBaseMap.value = baseTexture || null;
         shared.uBaseReady.value = baseTexture?.image ? 1 : 0;
@@ -387,7 +393,9 @@ export function createGlobeTileLayer({
 
       // Mid-zoom the level is about to change again; wait for the camera to settle rather than
       // download every level it passes through.
-      const zooming = lastAltitude > 0 && Math.abs(Math.log(altitude / lastAltitude)) > ZOOM_SETTLE;
+      // A steady sample can be the turning point of a wheel / pinch, not the
+      // destination. Prefer the controller's state when one is available.
+      const zooming = zoomInProgress ?? (lastAltitude > 0 && Math.abs(Math.log(altitude / lastAltitude)) > ZOOM_SETTLE);
       lastAltitude = altitude;
       const maxLevel = hd === "ready" ? GLOBE_HD_MAX_ZOOM : GLOBE_TILE_MAX_ZOOM;
 

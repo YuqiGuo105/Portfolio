@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { loadWorld } from "../lib/globePins.mjs";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trackWidget } from '../lib/widgetTelemetry';
@@ -166,7 +167,7 @@ const Sparkline = ({ data, title, color = "#6366f1", unit = "", height = 90 }) =
    Visitors performance helpers
    ============================================================ */
 
-const VISITOR_CACHE_KEY = "yuqi_visitors_cache_v5";
+const VISITOR_CACHE_KEY = "yuqi_visitors_cache_v6_metro50";
 
 const formatInteger = (value) => {
   const number = Number(value);
@@ -294,6 +295,7 @@ const DashboardPanels = () => {
 
     // PHASE -1: cache restore (instant)
     if (typeof window !== "undefined") {
+      localStorage.removeItem("yuqi_visitors_cache_v5");
       const cached = safeParseJson(localStorage.getItem(VISITOR_CACHE_KEY));
       if (cached?.fetchedAt) {
         setVisitors((prev) => ({
@@ -315,25 +317,7 @@ const DashboardPanels = () => {
         // SELECT on visitor_logs. Returns one row per geo_area_id with the
         // pre-computed lat/lng + event count, so no client-side rollup.
         try {
-          const res = await fetch("/api/analytics/visits/markers?window=all", {
-            headers: { accept: "application/json" },
-          });
-          if (!res.ok) throw new Error(`markers ${res.status}`);
-          const rows = await res.json();
-          const arr = Array.isArray(rows) ? rows : [];
-
-          const latestPins = arr
-            .filter((m) => m && m.lat != null && m.lng != null)
-            .map((m) => {
-              const lat = Number(m.lat);
-              const lng = Number(m.lng);
-              const label =
-                (m.name && String(m.name).trim()) ||
-                (m.country && String(m.country).trim()) ||
-                (m.geoAreaId && String(m.geoAreaId)) ||
-                "Unknown";
-              return { lat, lng, latitude: lat, longitude: lng, label };
-            });
+          const { pins: latestPins } = await loadWorld("/api/analytics", "all");
 
           if (!mounted) return;
 
@@ -1251,6 +1235,7 @@ const DashboardPanels = () => {
         }
 
         .globe-frame {
+          grid-template: minmax(0, 1fr) / minmax(0, 1fr);
           width: 100%;
           height: 420px;
           border-radius: 18px;

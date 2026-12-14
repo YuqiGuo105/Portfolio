@@ -159,6 +159,8 @@ test('the layer loads the tiles in view at the right level and cleans up after i
   // Mid-zoom nothing is fetched; once the camera holds still the layer switches on.
   const altitude = 0.3;
   assert.equal(sync(altitude).active, false, 'still zooming');
+  const reversal = { camera: cameraAt(BEIJING, altitude), altitude, latitude: BEIJING.lat, viewportHeight: 840 };
+  assert.equal(layer.sync({ ...reversal, zoomInProgress: true }).active, false, 'held mid pinch');
   assert.equal(requests.length, 0);
   assert.equal(sync(altitude).active, true, 'settled');
   const level = engineLevel(zoomThresholds(PHONE, BEIJING.lat), altitude, 4);

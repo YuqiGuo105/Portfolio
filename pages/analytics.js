@@ -1,686 +1,310 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-
+import { useEffect, useState } from "react";
+import {
+  Activity, ArrowLeft, ArrowUpRight, Bot, ChartColumn, ChartLine, ChevronLeft,
+  ChevronRight, CircleHelp, Eye, MapPin, Monitor, MousePointerClick,
+  Smartphone, Tablet, Users,
+} from "lucide-react";
 import Layout from "../src/layout/Layout";
 import SeoHead, { absoluteUrl } from "../src/components/SeoHead";
+import { loadWorld } from "../src/lib/globePins.mjs";
+import styles from "../src/components/VisitorAnalytics.module.css";
 
-// The visitor globe with its live layer (presence, arrivals, guestbook flags).
-const LiveGlobe = dynamic(() => import("../src/components/LiveGlobe"), {
-  ssr: false,
-});
-
-// Defaults to a same-origin proxy (`/api/analytics/*`) so the page works
-// out-of-the-box on Vercel without a public CORS exception. Override via
-// `NEXT_PUBLIC_ANALYTICS_API_URL` to point straight at Render in prod.
+const LiveGlobe = dynamic(() => import("../src/components/LiveGlobe"), { ssr: false });
 const API_BASE = (process.env.NEXT_PUBLIC_ANALYTICS_API_URL || "/api/analytics").replace(/\/$/, "");
-
-// Server-side upstream: skip the /api/analytics proxy hop when SSR runs
-// (we are already on the server, calling out to a public URL is fine)
-// and hit the aggregator directly. Same default as the proxy so nothing
-// needs to be reconfigured.
 const SSR_UPSTREAM = (
   process.env.ANALYTICS_API_URL
   || "https://portfolio-analytics-aggregator-702193211434.us-central1.run.app"
 ).replace(/\/$/, "");
 
-// The aggregator now speaks `window=7d|30d|90d|all`. We send `days` only
-// as a fallback for older backend revisions; new code paths key on `window`.
-// The label is kept short so the tab row stays compact on mobile.
-const RANGE_OPTIONS = [
-  { id: "7d",  label: "Last 7 days", shortLabel: "7 days" },
-  { id: "30d", label: "Last 30 days", shortLabel: "30 days" },
-  { id: "90d", label: "Last 90 days", shortLabel: "90 days" },
-  { id: "all", label: "All time", shortLabel: "All time" },
+const DEFAULT_RANGE = "30d";
+const RANGES = { "7d": "7 days", "30d": "30 days", "90d": "90 days", all: "All time" };
+const KPIS = [
+  ["uniqueVisitors", "Visitors", Users],
+  ["pageViews", "Page views", Eye],
+  ["events", "Total events", Activity],
+  ["clicks", "Clicks", MousePointerClick],
 ];
-
-const num = (v) => (typeof v === "number" ? v : Number(v ?? 0));
-
-const formatCount = (v) => {
-  const n = num(v);
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return n.toLocaleString();
+const DEVICES = { desktop: Monitor, mobile: Smartphone, tablet: Tablet, bot: Bot };
+const names = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames("en", { type: "region" }) : null;
+const countryName = code => /^[A-Z]{2}$/.test(code) && names ? names.of(code) : code || "Unknown";
+const count = value => value == null ? "\u2014" : Number(value).toLocaleString("en-US");
+const share = (value, total) => total > 0 ? Math.min(100, 100 * value / total) : 0;
+const percent = n => n > 0 && n < 0.1 ? "<0.1%" : n.toFixed(1) + "%";
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const day = iso => {
+  const date = new Date(iso);
+  return MONTHS[date.getUTCMonth()] + " " + date.getUTCDate();
 };
 
-const formatDay = (iso) => {
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  } catch (_e) {
-    return iso;
-  }
-};
-
-/**
- * Pre-render the "all time" summary on the server so the first byte
- * carries real KPIs (total visits, top countries) instead of "…"
- * placeholders. Two consequences worth calling out:
- *   1. Googlebot now sees textual analytics content it can index — but
- *      we still emit `noindex` below because a live-numbers dashboard
- *      is not the kind of page we want ranking for random queries.
- *   2. The client `load()` still runs on mount so switching windows and
- *      loading the marker set stays interactive.
- * Failures fall through with `initialSummary=null` — the page then
- * behaves exactly like the old CSR version.
- */
 export async function getServerSideProps({ res }) {
   let initialSummary = null;
   try {
-    const upstream = await fetch(`${SSR_UPSTREAM}/api/public/visits/summary?window=all`, {
-      headers: { accept: "application/json" },
+    const upstream = await fetch(`${SSR_UPSTREAM}/api/public/visits/summary?window=${DEFAULT_RANGE}`, {
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(3000),
     });
     if (upstream.ok) {
-      initialSummary = await upstream.json();
+      const snapshot = await upstream.json();
+      // Node and WebKit can use different region names. Hydrate the exact
+      // server labels instead of asking the browser to reproduce them.
+      if (snapshot?.totals) initialSummary = {
+        ...snapshot,
+        topCountries: (snapshot.topCountries || []).map(row => ({ ...row, label: countryName(row.country) })),
+      };
     }
-  } catch (_err) {
-    // Aggregator cold-starts happen; leave initialSummary null and the
-    // client-side load() will retry.
-    initialSummary = null;
+  } catch {
+    // Retry a cold aggregator from the client without blocking the page.
   }
-
-  if (res) {
-    res.setHeader(
-      "Cache-Control",
-      "public, s-maxage=60, stale-while-revalidate=600"
-    );
-  }
-
+  res?.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=600");
   return { props: { initialSummary } };
 }
 
-export default function AnalyticsPage({ initialSummary = null }) {
-  // Default window is "30d" for the interactive experience but the SSR
-  // snapshot is "all" — mismatch is fine because `load(window)` fires on
-  // mount and immediately refreshes to the currently-selected window.
-  const [window, setWindow] = useState("30d");
-  const [summary, setSummary] = useState(initialSummary);
-  const [markers, setMarkers] = useState([]);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(true);
-  // Mirror the global day/night toggle (Header.js writes `light-skin` /
-  // `dark-skin` onto <body>). We mirror it onto a local state so this
-  // page re-renders when the user flips the toggle.
-  const [isLight, setIsLight] = useState(false);
+export default function AnalyticsPage({ initialSummary }) {
+  const [range, setRange] = useState(DEFAULT_RANGE);
+  const [data, setData] = useState({ range: DEFAULT_RANGE, summary: initialSummary });
+  const [projection, setProjection] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const current = data.range === range ? data : null;
+  const summary = current?.summary;
+  const areas = projection?.range === range ? projection : null;
+  const loading = !summary && !current?.failed;
+  const total = Number(summary?.totals?.pageViews || 0);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const body = document.body;
-    const sync = () => setIsLight(body.classList.contains("light-skin"));
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(body, { attributes: true, attributeFilter: ["class"] });
-    return () => obs.disconnect();
-  }, []);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    let active = true;
+    fetch(`${API_BASE}/visits/summary?window=${range}`, { signal })
+      .then(res => {
+        if (!res.ok) throw Error("Summary unavailable");
+        return res.json();
+      })
+      .then(result => {
+        if (!result?.totals) throw Error("Missing totals");
+        if (active) setData({ range, summary: result });
+      })
+      .catch(() => {
+        if (active) setData(last => ({ range, failed: true, summary: last.range === range ? last.summary : null }));
+      })
+      .finally(() => clearTimeout(timeout));
 
-  const load = useCallback(async (rangeWindow) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = `window=${encodeURIComponent(rangeWindow)}`;
-      const [s, m] = await Promise.all([
-        fetch(`${API_BASE}/visits/summary?${qs}`).then((r) => {
-          if (!r.ok) throw new Error(`summary ${r.status}`);
-          return r.json();
-        }),
-        fetch(`${API_BASE}/visits/markers?${qs}`).then((r) => {
-          if (!r.ok) throw new Error(`markers ${r.status}`);
-          return r.json();
-        }),
-      ]);
-      setSummary(s);
-      setMarkers(Array.isArray(m) ? m : []);
-    } catch (e) {
-      setError(e.message || "failed to load analytics");
-      setSummary(null);
-      setMarkers([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    // Share the globe's coarse projection, but never hold the charts up for the map.
+    loadWorld("/api/analytics", range).then(result => {
+      if (active) setProjection({ range, count: result.pins.length, complete: result.complete });
+    }, () => {
+      if (active) setProjection({ range, failed: true });
+    });
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, [range, retry]);
 
-  useEffect(() => {
-    load(window);
-  }, [window, load]);
-
-  const globePins = useMemo(() => {
-    return markers
-      .filter((m) => m.lat != null && m.lng != null)
-      .map((m) => ({
-        lat: Number(m.lat),
-        lng: Number(m.lng),
-        size: 0.55,
-        color: "#fbbf24",
-        label: `${m.name || m.country || m.geoAreaId}: ${formatCount(m.count)}`,
-        count: num(m.count),
-      }));
-  }, [markers]);
-
-  const totals = summary?.totals ?? {};
-
+  const fallback = loading ? "Loading\u2026" : summary ? "No page views in this period." : "Data unavailable.";
   return (
     <Layout>
-      <SeoHead
-        title="Visitor Analytics"
-        description="Live analytics rollups for yuqi.site: top countries, devices, and a 30-day visitor time series."
-        url={absoluteUrl('/analytics')}
-        // Dashboards with live numbers should not compete with real content
-        // for search rankings. Flip this to false if we ever want the page
-        // to be indexable (and then also remove the noindex meta below).
-        noindex
-      />
-      {/* Server-rendered summary snippet. Not shown to sighted users
-          (the KPI grid below covers the same numbers), but present in
-          the initial HTML so bots that ignore <meta noindex> still see
-          structured text and any user hitting "view source" gets a
-          readable snapshot of what the dashboard is about. */}
-      {initialSummary && (
-        <noscript>
-          <div>
-            <p>
-              Visitor analytics snapshot for yuqi.site — total events:
-              {' '}{formatCount(initialSummary?.totals?.events)},
-              page views: {formatCount(initialSummary?.totals?.pageViews)},
-              clicks: {formatCount(initialSummary?.totals?.clicks)}.
-            </p>
-            {Array.isArray(initialSummary?.topCountries) && initialSummary.topCountries.length > 0 && (
-              <p>
-                Top countries:{' '}
-                {initialSummary.topCountries.slice(0, 5).map((c) =>
-                  `${c.country || 'unknown'} (${formatCount(c.count)})`
-                ).join(', ')}.
-              </p>
-            )}
-          </div>
-        </noscript>
-      )}
-      <section className={`analytics-section section-padding ${isLight ? "theme-light" : "theme-dark"}`}>
-        <div className="container">
-          <header className="analytics-header">
-            <div className="header-title">
-              <Link href="/" passHref>
-                <a className="back-link">← Back to dashboard</a>
-              </Link>
-              <h1 className="page-title">Visitor Analytics</h1>
-              <p className="page-sub">
-                Live rollups served by <a href="https://github.com/YuqiGuo105/portfolio-analytics-platform" target="_blank" rel="noopener noreferrer" className="repo-link"><code>portfolio-analytics-platform</code></a>.
-                Data is enriched in-process, snapped to METRO floor, and stored at
-                5-minute + 1-day granularities. No raw IPs leave the aggregator.
-              </p>
-            </div>
-
-            <div className="range-tabs" role="tablist" aria-label="Time range">
-              {RANGE_OPTIONS.map((opt) => (
-                <button
-                  type="button"
-                  key={opt.id}
-                  role="tab"
-                  aria-selected={window === opt.id}
-                  className={`range-tab${window === opt.id ? " is-active" : ""}`}
-                  onClick={() => setWindow(opt.id)}
-                >
-                  <span className="range-label-full">{opt.label}</span>
-                  <span className="range-label-short">{opt.shortLabel}</span>
-                </button>
+      <SeoHead title="Visitor Analytics" description="Visitor traffic, page views, locations and device breakdown for yuqi.site."
+        url={absoluteUrl("/analytics")} noindex />
+      <section className={styles.dashboard} aria-label="Visitor analytics">
+        <div className={styles.inner}>
+          <Link href="/#visitor-insights" passHref>
+            <a className={styles.back}><ArrowLeft size={15} /> Back to dashboard</a>
+          </Link>
+          <div className={styles.heading}>
+            <h1>Visitor Analytics</h1>
+            <div className={styles.ranges} role="group" aria-label="Time range">
+              {Object.entries(RANGES).map(([key, label]) => (
+                <button type="button" key={key} aria-pressed={key === range} onClick={() => setRange(key)}>{label}</button>
               ))}
             </div>
-          </header>
-
-          {error && (
-            <div className="alert alert-error" role="alert">
-              Failed to load analytics: <code>{error}</code>. The aggregator
-              might still be cold-starting; try again in a few seconds.
+          </div>
+          {(current?.failed || areas?.failed) && (
+            <div className={styles.notice} role="alert">
+              {current?.failed && (summary ? "Refresh failed. Showing the last available summary. " : "Traffic summary unavailable. ")}
+              {areas?.failed && "Visitor map data unavailable."}
+              <button type="button" onClick={() => {
+                setData(last => ({ ...last, failed: false }));
+                setProjection(null);
+                setRetry(n => n+1);
+              }}>Retry</button>
             </div>
           )}
+          <dl className={styles.metrics} aria-busy={loading}>
+            {KPIS.map(([key, label, Icon]) => (
+              <div key={key}>
+                <dt><Icon size={17} strokeWidth={1.9} />{label}</dt>
+                <dd>{loading ? <span className={styles.skeleton} /> : count(summary?.totals?.[key])}</dd>
+              </div>
+            ))}
+          </dl>
 
-          <div className="kpi-grid">
-            <KpiCard title="Total events" value={loading ? "…" : formatCount(totals.events)} />
-            <KpiCard title="Page views" value={loading ? "…" : formatCount(totals.pageViews)} />
-            <KpiCard title="Clicks" value={loading ? "…" : formatCount(totals.clicks)} />
-            <KpiCard title="Mapped locations" value={loading ? "…" : formatCount(markers.length)} />
-          </div>
-
-          <div className="globe-row">
-            <div className="globe-large">
-              {/* Pass supabase={false} (not null) so RotatingGlobe doesn't
-                  fall back to the global supabaseClient and overwrite our
-                  aggregator-sourced pins with the legacy visitor_pin_cells
-                  table. `window` is forwarded so the in-globe viewport
-                  re-fetch uses the same time window as the rest of the
-                  dashboard. */}
-              <LiveGlobe
-                globeProps={{ pins: globePins, supabase: false, apiBase: API_BASE, window }}
-              />
-            </div>
-            <div className="globe-legend">
-              <h3>Top countries</h3>
-              <ol className="country-list">
-                {(summary?.topCountries ?? []).slice(0, 12).map((row) => (
-                  <li key={row.country}>
-                    <span className="country-name">{row.country || "—"}</span>
-                    <span className="country-count">{formatCount(row.count)}</span>
-                  </li>
-                ))}
-                {!loading && !(summary?.topCountries ?? []).length && (
-                  <li className="empty">No country data in this range yet.</li>
-                )}
-              </ol>
-            </div>
-          </div>
-
-          <div className="charts-row">
-            <section className="chart-card">
-              <h3>Events per day</h3>
-              <TimeSeries series={summary?.timeSeries ?? []} />
+          <div className={styles.split}>
+            <section aria-label="Visitor map">
+              <div className={styles.sectionHead}>
+                <h2>Visitor map</h2>
+                <span><MapPin size={14} />
+                  {areas?.count != null ? count(areas.count) + (areas.complete ? "" : "+") : "\u2014"} {areas?.count === 1 ? "area" : "areas"}
+                </span>
+              </div>
+              <div className={styles.world}>
+                <LiveGlobe key={retry} globeProps={{ supabase: false, apiBase: "/api/analytics", window: range }} />
+              </div>
             </section>
-
-            <section className="chart-card">
-              <h3>Top devices</h3>
-              <ul className="device-list">
-                {(summary?.topDevices ?? []).map((d) => (
-                  <li key={d.deviceType}>
-                    <span className="device-name">{d.deviceType || "unknown"}</span>
-                    <DeviceBar value={num(d.count)} total={num(totals.events) || 1} />
-                    <span className="device-count">{formatCount(d.count)}</span>
-                  </li>
-                ))}
-                {!loading && !(summary?.topDevices ?? []).length && (
-                  <li className="empty">No device data in this range yet.</li>
-                )}
-              </ul>
-            </section>
+            <Countries key={range} rows={summary?.topCountries || []} total={total} fallback={fallback} />
+            <Traffic key={"trend-" + range} series={summary?.timeSeries || []} fallback={fallback} />
+            <Devices rows={summary?.topDevices || []} total={total} fallback={fallback} />
+          </div>
+          <div className={styles.credit}>
+            <a href="https://github.com/YuqiGuo105/portfolio-analytics-platform" target="_blank" rel="noopener noreferrer">
+              Analytics platform <ArrowUpRight size={15} />
+            </a>
           </div>
         </div>
       </section>
-
-      <style jsx>{`
-        /* ---- theme variables ---- */
-        .analytics-section.theme-dark {
-          --bg:        #0b1020;
-          --fg:        #e2e8f0;
-          --muted:     #94a3b8;
-          --strong:    #ffffff;
-          --card-bg:   rgba(15, 23, 42, 0.5);
-          --card-bd:   rgba(255, 255, 255, 0.08);
-          --row-bd:    rgba(255, 255, 255, 0.06);
-          --tab-bg:    rgba(15, 23, 42, 0.6);
-          --bar-track: rgba(255, 255, 255, 0.08);
-          --code-bg:   rgba(255, 255, 255, 0.08);
-          --back-hov:  #ffffff;
-          --empty:     #64748b;
-          --device:    #cbd5e1;
-        }
-        .analytics-section.theme-light {
-          --bg:        #ffffff;
-          --fg:        #1f2937;
-          --muted:     #475569;
-          --strong:    #0f172a;
-          --card-bg:   #ffffff;
-          --card-bd:   rgba(15, 23, 42, 0.10);
-          --row-bd:    rgba(15, 23, 42, 0.08);
-          --tab-bg:    #f1f5f9;
-          --bar-track: rgba(15, 23, 42, 0.10);
-          --code-bg:   rgba(15, 23, 42, 0.06);
-          --back-hov:  #0f172a;
-          --empty:     #64748b;
-          --device:    #334155;
-        }
-
-        .analytics-section {
-          background: var(--bg);
-          color: var(--fg);
-          min-height: 100vh;
-          padding-top: 120px;
-          padding-bottom: 80px;
-        }
-        /* Global .container has no horizontal padding; add it here and
-           cap the inner width so content stays inside the viewport on
-           every breakpoint. */
-        .analytics-section .container {
-          width: 100%;
-          max-width: 1200px;
-          margin: 0 auto;
-          padding-left: clamp(1rem, 4vw, 2rem);
-          padding-right: clamp(1rem, 4vw, 2rem);
-          box-sizing: border-box;
-        }
-
-        .analytics-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 1.5rem;
-          margin-bottom: 2.5rem;
-          flex-wrap: wrap;
-          text-align: center;
-        }
-        .header-title {
-          flex: 1 1 320px;
-          min-width: 0;
-          text-align: center;
-        }
-        @media (max-width: 700px) {
-          .analytics-header {
-            flex-direction: column;
-            align-items: center;
-          }
-          .header-title { flex: 0 0 auto; width: 100%; }
-          .range-tabs {
-            width: 100%;
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 3px;
-            padding: 3px;
-          }
-          /* Scoped one level deeper than the base .range-tab rule further down,
-             which would otherwise win and keep the desktop padding. */
-          .range-tabs .range-tab {
-            width: 100%;
-            min-width: 0;
-            padding: 8px 3px;
-            font-size: clamp(0.66rem, 3vw, 0.78rem);
-            line-height: 1.15;
-          }
-          .range-tab .range-label-full { display: none; }
-          .range-tab .range-label-short { display: inline; }
-        }
-
-        .back-link {
-          color: var(--muted);
-          text-decoration: none;
-          font-size: 0.9rem;
-          display: inline-block;
-          margin-bottom: 0.3rem;
-        }
-        .back-link:hover { color: var(--back-hov); }
-
-        .page-title {
-          color: var(--strong);
-          font-size: clamp(1.8rem, 4vw, 2.4rem);
-          margin: 0.4rem 0 0.6rem 0;
-          text-align: center;
-        }
-        .page-sub {
-          color: var(--muted);
-          max-width: 640px;
-          line-height: 1.55;
-          margin: 0 auto;
-          text-align: center;
-        }
-        .page-sub code {
-          background: var(--code-bg);
-          color: var(--strong);
-          padding: 1px 6px;
-          border-radius: 4px;
-          font-size: 0.85em;
-        }
-        .repo-link {
-          color: inherit;
-          text-decoration: none;
-        }
-        .repo-link:hover code {
-          background: #6366f1;
-          color: #ffffff;
-        }
-
-        .range-tabs {
-          display: inline-flex;
-          align-items: center;
-          background: var(--tab-bg);
-          border: 1px solid var(--card-bd);
-          border-radius: 999px;
-          padding: 4px;
-          align-self: center;
-          gap: 2px;
-        }
-        .range-tab {
-          /* The theme's global button rule sets height 52px and line-height
-             48px, which pushed the label below the pill's centre. */
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          height: auto;
-          min-height: 36px;
-          line-height: 1.2;
-          margin: 0;
-          box-shadow: none;
-          padding: 8px 16px;
-          border-radius: 999px;
-          background: transparent;
-          color: var(--muted);
-          border: none;
-          font-size: 0.85rem;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.18s ease;
-          white-space: nowrap;
-        }
-        .range-tab.is-active {
-          background: #6366f1;
-          color: #ffffff;
-        }
-        .range-label-short { display: none; }
-
-        .alert-error {
-          background: rgba(239, 68, 68, 0.12);
-          border: 1px solid rgba(239, 68, 68, 0.3);
-          color: #b91c1c;
-          padding: 12px 18px;
-          border-radius: 10px;
-          margin-bottom: 1.5rem;
-        }
-        .analytics-section.theme-dark .alert-error { color: #fecaca; }
-
-        .kpi-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-          gap: 1rem;
-          margin-bottom: 2rem;
-        }
-
-        .globe-row {
-          display: grid;
-          grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-          gap: 1.5rem;
-          margin-bottom: 2rem;
-        }
-        @media (max-width: 900px) {
-          .globe-row { grid-template-columns: minmax(0, 1fr); }
-        }
-        .globe-large {
-          width: 100%;
-          min-width: 0;
-          min-height: 480px;
-          background: radial-gradient(circle at 30% 30%, rgba(99,102,241,0.18), transparent 55%),
-                      var(--card-bg);
-          border-radius: 18px;
-          border: 1px solid var(--card-bd);
-          overflow: hidden;
-          position: relative;
-          display: grid;
-          place-items: center;
-        }
-        .globe-legend {
-          background: var(--card-bg);
-          border: 1px solid var(--card-bd);
-          border-radius: 18px;
-          padding: 1.2rem 1.4rem;
-          min-width: 0;
-        }
-        .globe-legend h3 { color: var(--strong); margin-top: 0; }
-
-        .country-list { list-style: none; padding: 0; margin: 0; }
-        .country-list li {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 6px 0;
-          border-bottom: 1px solid var(--row-bd);
-          font-size: 0.92rem;
-        }
-        .country-list li.empty {
-          color: var(--empty);
-          font-style: italic;
-          border-bottom: none;
-        }
-        .country-name { color: var(--fg); }
-        .country-count { color: #f59e0b; font-weight: 600; }
-
-        .charts-row {
-          display: grid;
-          grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-          gap: 1.5rem;
-          margin-bottom: 2rem;
-        }
-        @media (max-width: 900px) {
-          .charts-row { grid-template-columns: minmax(0, 1fr); }
-        }
-        .chart-card {
-          background: var(--card-bg);
-          border: 1px solid var(--card-bd);
-          border-radius: 18px;
-          padding: 1.2rem 1.4rem;
-          min-width: 0;
-          overflow: hidden;
-        }
-        .chart-card h3 {
-          color: var(--strong);
-          margin-top: 0;
-          text-align: center;
-        }
-
-        .device-list { list-style: none; padding: 0; margin: 0; }
-        .device-list li {
-          display: grid;
-          grid-template-columns: minmax(0, 90px) minmax(0, 1fr) 60px;
-          align-items: center;
-          gap: 12px;
-          padding: 8px 0;
-          border-bottom: 1px solid var(--row-bd);
-        }
-        .device-list li.empty {
-          display: block;
-          color: var(--empty);
-          font-style: italic;
-          border-bottom: none;
-        }
-        .device-name { text-transform: capitalize; color: var(--device); }
-        .device-count { color: #f59e0b; text-align: right; font-weight: 600; }
-      `}</style>
     </Layout>
   );
 }
 
-function KpiCard({ title, value }) {
+const PAGE_SIZE = 7;
+function Countries({ rows, total, fallback }) {
+  const [page, setPage] = useState(0);
+  const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
+  const start = Math.min(last, page) * PAGE_SIZE;
   return (
-    <div className="kpi-card">
-      <span className="kpi-title">{title}</span>
-      <span className="kpi-value">{value}</span>
-      <style jsx>{`
-        .kpi-card {
-          background: var(--card-bg, rgba(15, 23, 42, 0.5));
-          border: 1px solid var(--card-bd, rgba(255, 255, 255, 0.08));
-          border-radius: 14px;
-          padding: 1.1rem 1.2rem;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          align-items: center;
-          text-align: center;
-          gap: 6px;
-          min-height: 96px;
-          min-width: 0;
-        }
-        .kpi-title {
-          color: var(--muted, #94a3b8);
-          font-size: 0.72rem;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-        }
-        .kpi-value {
-          color: var(--strong, #fff);
-          font-size: 1.7rem;
-          font-weight: 700;
-          line-height: 1.1;
-        }
-      `}</style>
-    </div>
-  );
-}
-
-function DeviceBar({ value, total }) {
-  const pct = Math.max(2, Math.round((value / total) * 100));
-  return (
-    <div className="bar-track" aria-hidden="true">
-      <div className="bar-fill" style={{ width: `${pct}%` }} />
-      <style jsx>{`
-        .bar-track {
-          height: 8px;
-          background: var(--bar-track, rgba(255, 255, 255, 0.08));
-          border-radius: 999px;
-          overflow: hidden;
-        }
-        .bar-fill {
-          height: 100%;
-          background: linear-gradient(90deg, #6366f1, #f59e0b);
-          border-radius: 999px;
-        }
-      `}</style>
-    </div>
-  );
-}
-
-function TimeSeries({ series }) {
-  if (!series.length) {
-    return <p className="ts-empty">No data in this range yet.<style jsx>{`
-      .ts-empty { color: var(--empty, #64748b); font-style: italic; text-align: center; margin: 1rem 0; }
-    `}</style></p>;
-  }
-  const max = Math.max(...series.map((d) => num(d.count))) || 1;
-  return (
-    <div className="ts-wrap" role="img" aria-label={`${series.length}-bucket time series`}>
-      {series.map((d) => {
-        const h = Math.max(4, Math.round((num(d.count) / max) * 140));
-        return (
-          <div className="ts-col" key={d.bucketTime}>
-            <div className="ts-bar" style={{ height: `${h}px` }} title={`${formatDay(d.bucketTime)}: ${formatCount(d.count)}`} />
-            <span className="ts-label">{formatDay(d.bucketTime)}</span>
+    <section aria-label="Top countries">
+      <div className={styles.sectionHead}>
+        <h2>Top countries</h2>
+        {last > 0 && (
+          <div className={styles.controls}>
+            <button type="button" title="Previous countries" aria-label="Previous countries" disabled={start === 0}
+              onClick={() => setPage(start / PAGE_SIZE - 1)}><ChevronLeft size={17} /></button>
+            <span aria-live="polite">{start / PAGE_SIZE + 1} / {last + 1}</span>
+            <button type="button" title="Next countries" aria-label="Next countries" disabled={page >= last}
+              onClick={() => setPage(page + 1)}><ChevronRight size={17} /></button>
           </div>
-        );
-      })}
-      <style jsx>{`
-        .ts-wrap {
-          display: flex;
-          align-items: flex-end;
-          justify-content: center;
-          gap: 4px;
-          min-height: 170px;
-          width: 100%;
-          max-width: 100%;
-          overflow-x: auto;
-          padding-bottom: 4px;
-        }
-        .ts-col {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 6px;
-          flex: 0 0 auto;
-        }
-        .ts-bar {
-          width: 14px;
-          background: linear-gradient(180deg, #6366f1, #f59e0b);
-          border-radius: 4px 4px 0 0;
-          transition: height 0.2s ease;
-        }
-        .ts-label {
-          color: var(--muted, #94a3b8);
-          font-size: 0.65rem;
-          transform: rotate(-50deg);
-          transform-origin: center;
-          margin-top: 4px;
-          white-space: nowrap;
-        }
-      `}</style>
-    </div>
+        )}
+      </div>
+      <div className={styles.countries}>
+        <div className={styles.row}><span>Country</span><span>Views</span><span>Share</span></div>
+        {rows.slice(start, start + PAGE_SIZE).map(({ country, count: views, label = countryName(country) }) => {
+          const pct = share(views, total);
+          return (
+            <div key={country} className={styles.row}>
+              <span><span className={styles.code}>{country || "--"}</span>
+                <span className={styles.country} title={label}>{label}</span>
+              </span>
+              <strong>{count(views)}</strong><span>{percent(pct)}</span>
+              <i style={{ width: pct + "%" }} />
+            </div>
+          );
+        })}
+        {!rows.length && <p className={styles.empty}>{fallback}</p>}
+      </div>
+    </section>
+  );
+}
+
+function Devices({ rows, total, fallback }) {
+  return (
+    <section aria-label="Devices">
+      <div className={styles.sectionHead}><h2>Devices</h2><span>Page views</span></div>
+      {rows.length ? (
+        <div className={styles.devices}>
+          <div className={styles.stack} aria-hidden="true">
+            {rows.map(d => <i key={d.deviceType} style={{ width: share(d.count, total) + "%" }} />)}
+          </div>
+          {rows.map(({ deviceType, count: views }) => {
+            const label = (deviceType || "Unknown").toLowerCase();
+            const Icon = DEVICES[label] || CircleHelp;
+            return (
+              <div key={label} className={styles.row}>
+                <span><i /><Icon size={16} />{label}</span>
+                <strong>{count(views)}</strong><span>{percent(share(views, total))}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : <p className={styles.empty}>{fallback}</p>}
+    </section>
+  );
+}
+
+function Traffic({ series, fallback }) {
+  const [bars, setBars] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const max = Math.max(1, ...series.map(d => Number(d.count)));
+  const unit = 10 ** Math.floor(Math.log10(max / 4));
+  const step = Math.max(1, Math.ceil(max / 4 / unit) * unit);
+  const x = i => 100 * (i + 0.5) / series.length;
+  const y = d => 100 * (1 - Number(d.count) / (4 * step));
+  const points = series.map((d, i) => x(i) + "," + y(d)).join(" ");
+  const last = series.length - 1;
+  const active = series[selected] ? selected : last;
+  const label = i => day(series[i].bucketTime);
+  const ticks = Array.from({length: Math.min(series.length, 5)}, (_, i) => Math.round(i * last / Math.min(4, last || 1)));
+  const select = e => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const index = Math.floor((e.clientX - rect.left) / rect.width * series.length);
+    setSelected(Math.max(0, Math.min(index, last)));
+  };
+  return (
+    <section aria-label="Daily page views">
+      <div className={styles.sectionHead}>
+        <h2>Daily page views</h2>
+        <div className={styles.controls}>
+          {[[false, ChartLine, "Line chart"], [true, ChartColumn, "Bar chart"]].map(([bar, Icon, name]) => (
+            <button type="button" key={name} title={name} aria-label={name} aria-pressed={bars === bar}
+              onClick={() => setBars(bar)}><Icon size={16} /></button>
+          ))}
+        </div>
+      </div>
+      {series.length ? (
+        <div className={styles.chart}>
+          <div className={styles.plot} role="slider" tabIndex={0} aria-label="Page views by date"
+            aria-valuemin={0} aria-valuemax={last} aria-valuenow={active}
+            aria-valuetext={label(active) + ": " + count(series[active].count) + " page views"}
+            onPointerMove={select} onPointerDown={select}
+            onPointerLeave={e => { if (e.pointerType === "mouse") setSelected(null); }}
+            onFocus={() => setSelected(index => index ?? last)}
+            onBlur={() => setSelected(null)}
+            onKeyDown={e => {
+              const target = {ArrowLeft: active - 1, ArrowRight: active + 1, ArrowDown: active - 1,
+                ArrowUp: active + 1, Home: 0, End: last}[e.key];
+              if (target == null) return;
+              e.preventDefault();
+              setSelected(Math.max(0, Math.min(target, last)));
+            }}>
+            {[0,1,2,3,4].map(i => <span key={i} className={styles.gridline} style={{bottom:i*25+"%"}}>
+              <span>{count(step*i)}</span></span>)}
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="traffic-fill" x2="0" y2="1">
+                  <stop stopColor="currentColor" stopOpacity=".25" /><stop offset="1" stopColor="currentColor" stopOpacity=".02" />
+                </linearGradient>
+              </defs>
+              {bars || !last ? series.map((d, i) => {
+                const width = Math.min(6, 72 / series.length);
+                return <rect key={d.bucketTime} x={x(i)-width/2} y={y(d)} width={width} height={100-y(d)}
+                  fill="currentColor" opacity={selected == null || selected === i ? 1 : 0.45} />;
+              }) : <>
+                <polygon points={x(0)+",100 "+points+" "+x(last)+",100"} fill="url(#traffic-fill)" />
+                <polyline points={points} stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round"
+                  strokeLinecap="round" fill="none" vectorEffect="non-scaling-stroke" />
+              </>}
+            </svg>
+            {ticks.map(i => <span className={styles.tick} key={i} style={{left:x(i)+"%"}}>{label(i)}</span>)}
+            {selected != null && (
+              <>
+                <span className={styles.cursor} style={{left:x(active)+"%"}}>
+                  <i style={{top:y(series[active])+"%"}} />
+                </span>
+                <span className={styles.tip} style={{left:`clamp(66px, ${x(active)}%, 100% - 66px)`, top: y(series[active]) < 25 ? "60%" : "-12px"}}>
+                  {label(active)} <b>{count(series[active].count)}</b>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      ) : <p className={styles.empty}>{fallback}</p>}
+    </section>
   );
 }

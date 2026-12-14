@@ -4,6 +4,7 @@
 // through the service-role server client, never from the browser.
 import crypto from 'node:crypto';
 import { clientIp, requestGeo, sameOriginJson } from './requestGeo.mjs';
+import { visitorArea } from './server/visitorAreas.mjs';
 
 export const FLAG_EMOJIS = Object.freeze(['🚩', '👋', '❤️', '🌏', '☕', '🚀', '🎉', '🐼']);
 export const MESSAGE_MAX = 60;
@@ -28,8 +29,8 @@ export function cleanMessage(value) {
   return text;
 }
 
-// Every place on the globe is approximate: one decimal degree (about 11 km), like visitor pins and
-// presence. A spot picked on the globe is rounded the same way, so a flag can never mark a home or a street.
+// Manually chosen spots keep their existing rounding. Automatic locations
+// use the coarser visitor areas, including flags written before the change.
 const roundCoordinate = (n) => Math.round(n * 10) / 10;
 
 const coordinate = (value, limit) => {
@@ -54,7 +55,7 @@ export function validateFlag(body, geo) {
   const picked = lat !== null;
   if (!picked) {
     if (!geo) throw new FlagError('location_required');
-    ({ lat, lng } = geo);
+    ({ lat, lng } = visitorArea(geo.lat, geo.lng));
   }
   return {
     lat, lng, emoji: body.emoji,
@@ -69,9 +70,12 @@ export function validateFlag(body, geo) {
 export function publicFlag(row) {
   if (!row || typeof row !== 'object') return null;
   const lat = Number(row.lat); const lng = Number(row.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !FLAG_EMOJIS.includes(row.emoji)) return null;
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180) || !FLAG_EMOJIS.includes(row.emoji)) return null;
+  const position = row.city || row.country
+    ? visitorArea(lat, lng)
+    : { lat: roundCoordinate(lat), lng: roundCoordinate(lng) };
   return {
-    id: String(row.id), lat: roundCoordinate(lat), lng: roundCoordinate(lng), emoji: row.emoji,
+    id: String(row.id), ...position, emoji: row.emoji,
     message: typeof row.message === 'string' ? row.message : '',
     city: typeof row.city === 'string' ? row.city : '',
     country: typeof row.country === 'string' ? row.country : '',
