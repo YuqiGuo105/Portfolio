@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { trackWidget } from '../lib/widgetTelemetry';
 import { createPortal } from "react-dom";
-import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Compass, Delete, FileText, FolderGit2, LayoutGrid, LoaderCircle, LockKeyhole, RotateCw, Search, SearchX, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BriefcaseBusiness, Compass, Delete, FileText, FolderGit2, LayoutGrid, LoaderCircle, LockKeyhole, RotateCw, Search, SearchX, TriangleAlert, Video, X } from "lucide-react";
 import { trackBehavior } from "../lib/behaviorAnalytics";
 import styles from "../../styles/SearchOverlay.module.css";
 
@@ -11,6 +11,8 @@ const SOURCE_OPTIONS = [
     detail: "Engineering notes and practical guides", topics: ["Docker", "GitHub", "E2E testing"] },
   { value: "project", label: "Projects", resultLabel: "Projects", kind: "Project", icon: FolderGit2, url: "/works-list",
     detail: "Systems, apps and open source", topics: ["TalkNest", "Kafka", "Spring Boot"] },
+  { value: "video", label: "Videos", resultLabel: "Video", kind: "Video", icon: Video, url: "/videos",
+    detail: "Demos, chapters and captions", topics: ["Kafka", "MCP", "Kubernetes"] },
   { value: "life", label: "Life", resultLabel: "Life", kind: "Life", icon: Compass, url: "/blogs?type=life",
     detail: "Travel stories and personal reflections", topics: ["Salt Lake City", "California", "New York"] },
   { value: "resume", label: "Experience", resultLabel: "Resume", kind: "Experience", icon: BriefcaseBusiness, url: "/cv",
@@ -260,7 +262,7 @@ export default function SearchOverlay({ isOpen, onClose }) {
               : <button type="button" className={styles.action} onClick={clearSearch}><X size={16} aria-hidden="true" />Clear search</button>}
           </div> : <>
             {results.map(item => <ResultRow key={`${item.source}-${item.id}`} item={item} pattern={pattern} onNavigate={() => {
-              trackBehavior("search_result_clicked", { target: item.url, properties: { component: "search", contentId: searchMeta.current.modelVersion?.startsWith('discovery-') ? item.id : item.sourceId,
+              trackBehavior("search_result_clicked", { target: item.url, properties: { component: "search", contentId: item.source !== "Video" && searchMeta.current.modelVersion?.startsWith('discovery-') ? item.id : item.sourceId,
                 contentType: item.sourceTable, rank: item.rank, modelVersion: searchMeta.current.modelVersion,
                 recommendationRequestId: searchMeta.current.requestId } });
               onClose();

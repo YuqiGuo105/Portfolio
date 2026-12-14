@@ -6,11 +6,11 @@ import useVideoQuality from './useVideoQuality';
 import VideoQuality from './VideoQuality';
 import useMediaTelemetry from './useMediaTelemetry';
 
-export default function DemoVideo({ demo, autoStart = false, placement = demo.id === 'yuqi-intro' ? 'home_intro' : 'article', onTelemetry }) {
+export default function DemoVideo({ demo, autoStart = false, startSeconds = 0, showChapters = true, placement = demo.id === 'yuqi-intro' ? 'home_intro' : 'article', onTelemetry }) {
   const [started, setStarted] = useState(autoStart);
   const [error, setError] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(startSeconds);
   const [duration, setDuration] = useState(demo.seconds);
   const [muted, setMuted] = useState(false);
   const [captions, setCaptions] = useState(true);
@@ -109,7 +109,7 @@ export default function DemoVideo({ demo, autoStart = false, placement = demo.id
           setError(false);
           if (Number.isFinite(video.current.duration)) setDuration(video.current.duration);
           if (video.current.textTracks[0]) video.current.textTracks[0].mode = 'hidden';
-          quality.loaded();
+          quality.loaded(startSeconds);
         }}
         onTimeUpdate={() => setTime(video.current?.currentTime || 0)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setTime(duration); }}
@@ -158,7 +158,7 @@ export default function DemoVideo({ demo, autoStart = false, placement = demo.id
       </div>
       {(notice || error) && <p className={styles.notice} role="status">{error ? 'Video could not load. Select play to retry.' : notice}</p>}
     </div>
-    {chapters.length > 0 && <figcaption className={styles.toolbar}>
+    {showChapters && chapters.length > 0 && <figcaption className={styles.toolbar}>
       <div className={styles.chapters} aria-label="Video chapters">
       {chapters.map((chapter, index) => <button key={chapter.seconds} type="button"
         aria-pressed={started && activeChapter === index} onClick={() => { telemetry.current?.action('chapter', { chapterIndex: index }); playFrom(chapter.seconds); }}>

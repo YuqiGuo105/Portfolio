@@ -208,6 +208,8 @@ const Header = ({ onOpenSearch }) => {
                       </a>
                     </li>
 
+                    <li className="menu-item"><Link href="/videos" prefetch={false}><a onClick={() => linkClick()}>Videos</a></Link></li>
+                    <li className="menu-item"><Link href="/engineering-lab" prefetch={false}><a onClick={() => linkClick()}>Engineering Lab</a></Link></li>
                     <li className="menu-item">
                       <a href="/#Blog-section" onClick={() => linkClick()}>
                         Blog

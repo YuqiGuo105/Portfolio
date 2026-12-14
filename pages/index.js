@@ -1117,9 +1117,10 @@ const Index = ({ initialContent = {}, homeVariant = 'original', currentRole: bui
             </div>
 
             <div className="text">
-              <h4>
-                A Collection of my sample projects I’ve developed. Feeling great while sharing here!
-              </h4>
+              <nav aria-label="Explore engineering" style={{display:"flex",justifyContent:"center",gap:24,flexWrap:"wrap",marginBottom:24}}>
+                <Link href="/videos" prefetch={false}><a id="tour-videos">Watch videos ↗</a></Link>
+                <Link href="/engineering-lab" prefetch={false}><a id="tour-engineering">Engineering Lab ↗</a></Link>
+              </nav>
             </div>
 
             {/* Works */}

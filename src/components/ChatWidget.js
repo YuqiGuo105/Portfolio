@@ -17,6 +17,7 @@ import { researchRecord, runSteps, runTotals } from "../lib/chatRunSummary.mjs"
 import BrowserActionPlan from "./BrowserActionPlan"
 import { recordPublicRunEvent } from "../lib/publicRunReplay.mjs"
 import { normalizeBrowserPlan } from "../lib/browserActions.mjs"
+import { videoIntent, videoMatches } from "../lib/media/videoSearch.mjs"
 import VoiceInput from "./VoiceInput"
 import MrPotAvatar from "./MrPotAvatar"
 import { hasLiveVoiceRoute, isHomePageRoute } from "../lib/chatPagePolicy.mjs"
@@ -31,6 +32,7 @@ import { primeVoiceAudio, releaseVoiceAudio } from "../lib/voice/audioActivation
 import { UNAVAILABLE_CHAT_CAPABILITIES, normalizeChatCapabilities, DEEP_UNAVAILABLE, ATTACHMENTS_UNAVAILABLE } from "../lib/chatCapabilities.mjs"
 
 import dynamic from "next/dynamic"
+const VideoPicks = dynamic(() => import("./chat/VideoPicks"), { ssr: false })
 const LiveVoiceCall = dynamic(() => import("./LiveVoiceCall"), { ssr: false })
 /* ============================================================
    ChatWidget — POST SSE for /api/rag/answer/stream
@@ -2313,17 +2315,37 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
           return
         }
 
-        // ── Backend owns all routing ───────────────────────────────────
-        // No frontend classifier, no keyword gate. The agent-service's
-        // /api/rag/answer/stream endpoint runs the LLM route planner with
-        // Redis conversation memory and dispatches to MCP tools, RAG,
-        // clarification, or handoff. This block used to short-circuit the
-        // decision here; that caused analytics follow-ups to be misrouted
-        // and duplicated the routing logic across services. See:
-        //   portfolio-ai-platform/portfolio-agent-service/src/main/java/
-        //     site/yuqi/agent/generation/AgentPipelineService.java
-        //   portfolio-ai-platform/portfolio-agent-service/src/main/java/
-        //     site/yuqi/agent/generation/LlmAgentRoutePlanner.java
+        // Explicit media requests use the public catalog. Preserve pending
+        // confirmations, attachments and the existing agent path for other turns.
+        const intent = !attachmentRefs.length && videoIntent(baseQuestion)
+        if (intent && baseQuestion.length <= 300) {
+          const controller = new AbortController()
+          abortRef.current = controller
+          const timer = setTimeout(() => controller.abort(), 7000)
+          try {
+            const res = await fetch("/api/videos", {signal: controller.signal})
+            const data = res.ok ? await res.json() : null
+            if (data?.videos && abortRef.current === controller && !controller.signal.aborted) {
+              const picks = videoMatches(data.videos, baseQuestion).slice(0, 3).map(({video, matches}) => ({
+                video, startMs: matches[0]?.startMs || 0, text: matches[0]?.text || video.summary,
+              }))
+              const zh = /[一-鿿]/.test(baseQuestion)
+              const content = picks.length
+                ? (zh ? "可以从这些时间点开始看。" : "Here are the matching videos and start times.")
+                : (zh ? "没有找到匹配的片段。可以换个关键词，或浏览[视频库](/videos)。" : "No matching clip found. Try another keyword or browse the [video library](/videos).")
+              setMessages(prev => prev.map(m => m.id !== assistantId ? m : {
+                id: assistantId, role: "assistant", streaming: false, content, videoPicks: picks, playVideo: intent.play,
+              }))
+              abortRef.current = null
+              setLoading(false)
+              return
+            }
+          } catch { /* Fall through to the agent when the catalog is offline. */ }
+          finally { clearTimeout(timer) }
+          if (abortRef.current !== controller) return
+          abortRef.current = null
+        }
+
       }
 
       // Pass last 6 turns so RAG can resolve pronouns / follow-up questions.
@@ -2642,7 +2664,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
                 )
               })() : null}
 
-              {/* Related links — dynamic content suggestions from semantic search */}
+              {m.videoPicks?.length > 0 && <VideoPicks picks={m.videoPicks} play={m.playVideo && m.id === latestAnswerId} />}
             </div>
           </div>
         ))}

@@ -1,3 +1,4 @@
+import { withVideos } from '../../../src/lib/media/videoLibrary.mjs';
 import { discoveryEnabled, discoveryRuntime } from '../../../src/lib/discovery/runtime.mjs';
 import { contactIp } from '../../../src/lib/contactGuard.mjs';
 import { isRateLimited } from '../../../src/lib/rateLimiter';
@@ -20,8 +21,8 @@ export default async function handler(req, res) {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (q.length < 2 || q.length > 300) return res.status(400).json({ error: 'Enter 2 to 300 characters.' });
     const source = String(req.query.source || '');
-    if (op === 'suggest') return res.status(200).json(await service.suggest(q, source));
-    return res.status(200).json(await service.search(q, source, req.query.semantic === '1'));
+    const results = op === 'suggest' ? service.suggest(q, source) : service.search(q, source, req.query.semantic === '1');
+    return res.status(200).json(source ? await results : await withVideos(results, q));
   } catch (error) {
     return res.status(error instanceof RangeError ? 400 : 503).json({ error: 'Discovery is temporarily unavailable.' });
   }

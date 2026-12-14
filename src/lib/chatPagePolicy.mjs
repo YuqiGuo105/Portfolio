@@ -1,5 +1,5 @@
 const CHAT_PAGES = new Set([
-  '/blogs', '/blog', '/works', '/works-list', '/work-single', '/blog-single',
+  '/videos', '/engineering-lab', '/blogs', '/blog', '/works', '/works-list', '/work-single', '/blog-single',
   '/cv', '/analytics', '/site-history', '/404', '/architecture', '/mcp-guide',
   '/terminal', '/work-single/[id]', '/blog-single/[id]', '/life-blog/[id]',
 ]);
