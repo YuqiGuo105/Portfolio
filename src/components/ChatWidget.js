@@ -3,7 +3,7 @@
 import { createPortal } from "react-dom"
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react"
 import { trackWidget } from '../lib/widgetTelemetry'
-import { Minus, ArrowUp, ArrowUpRight, LocateFixed, Loader2, ChevronDown, Check, Zap, Brain, Square } from "lucide-react"
+import { Minus, ArrowUp, ArrowUpRight, LocateFixed, Loader2, ChevronDown, Check, Zap, Brain, Square, PanelsTopLeft } from "lucide-react"
 import { supabase } from "../supabase/supabaseClient" // <-- adjust if your path differs
 import { useRouter } from "next/router"
 import LogInDialog from "../components/LogInDialog"
@@ -34,6 +34,9 @@ import { UNAVAILABLE_CHAT_CAPABILITIES, normalizeChatCapabilities, DEEP_UNAVAILA
 import dynamic from "next/dynamic"
 const VideoPicks = dynamic(() => import("./chat/VideoPicks"), { ssr: false })
 const LiveVoiceCall = dynamic(() => import("./LiveVoiceCall"), { ssr: false })
+const AgentWorkspace = process.env.NEXT_PUBLIC_DISABLE_WORKSPACE !== "1"
+  ? dynamic(() => import("./chat/Workspace"), { ssr: false }) : null
+const WorkspaceIntro = AgentWorkspace ? dynamic(() => import("./chat/WorkspaceIntro"), { ssr: false }) : null
 /* ============================================================
    ChatWidget — POST SSE for /api/rag/answer/stream
    + Attachments (2 max, progress bar, chips in msg)
@@ -844,6 +847,9 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
   }, [])
   const isThinking = mode === "thinking"
   const [modeOpen, setModeOpen] = useState(false)
+  const [workspaceOpen, setWorkspaceOpen] = useState(() => Boolean(AgentWorkspace && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("workspace") === "1"))
+  const [taskStatus, setTaskStatus] = useState(null)
+  const taskHint = { running: "View running task", paused: "View paused task", manual: "Return to Computer" }[taskStatus]
   const [showLoginDialog, setShowLoginDialog] = useState(false)
 
   // composer attachments (max 2 per outgoing message)
@@ -958,9 +964,31 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
     storageSafeSet(MODE_KEY, mode)
   }, [mode])
 
+  function closeModeMenu() {
+    setModeOpen(false)
+    modeWrapRef.current?.querySelector('[aria-haspopup="menu"]')?.focus({ preventScroll: true })
+  }
+  function modeKeys(event) {
+    if (event.key === "Escape" && modeOpen) {
+      event.stopPropagation()
+      event.preventDefault()
+      closeModeMenu()
+      return
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    if (!modeOpen) { setModeOpen(true); return }
+    const items = [...modeWrapRef.current.querySelectorAll('[role="menuitemradio"]:enabled')]
+    const index = items.indexOf(document.activeElement)
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+      (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+    items[next]?.focus({ preventScroll: true })
+  }
+
   useEffect(() => {
+    if (!modeOpen) return
+    modeWrapRef.current?.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true })
     const onDown = (e) => {
-      if (!modeOpen) return
       const el = modeWrapRef.current
       if (el && !el.contains(e.target)) setModeOpen(false)
     }
@@ -2475,42 +2503,46 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
             onTouchStart={(e) => e.stopPropagation()}
           >
             <MrPotAvatar state={headerPetState} size="header" announce reaction={potReaction} pulse={typingPulse} />
-            <span className="cw-brand-copy">
+            {!AgentWorkspace && <span className="cw-brand-copy">
               <span className="cw-title">Mr Pot</span>
-            </span>
+            </span>}
           </div>
 
-          <div ref={modeWrapRef} className="cw-mode-wrap">
+          <div ref={modeWrapRef} className="cw-mode-wrap" onKeyDown={modeKeys}
+            onMouseDown={e=>e.stopPropagation()}
+            onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setModeOpen(false)}}>
             <button
               type="button"
-              className={"cw-mode-pill " + (isThinking ? "deep" : "fast")}
+              className={(AgentWorkspace ? "cw-identity " : "cw-mode-pill ") + (isThinking ? "deep" : "fast")}
+              aria-label={AgentWorkspace ? "Chat mode: " + (isThinking ? "Deep" : "Fast") : undefined}
+              title="Change chat mode"
               onClick={() => setModeOpen((v) => !v)}
-              onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
               aria-haspopup="menu"
               aria-expanded={modeOpen ? "true" : "false"}
             >
+              {AgentWorkspace && <span className="cw-title">Mr Pot</span>}
               {isThinking ? <Brain className="cw-mode-ico" /> : <Zap className="cw-mode-ico" />}
               <span className="cw-mode-pill-label">{isThinking ? "Deep" : "Fast"}</span>
               <ChevronDown className={"cw-chev " + (modeOpen ? "open" : "")} />
             </button>
 
             {modeOpen ? (
-              <div className="cw-mode-menu" role="menu">
+              <div className="cw-mode-menu" role="menu" aria-label="Chat mode">
                 <button
                   type="button"
                   className="cw-mode-item"
-                  role="menuitem"
+                  role="menuitemradio" aria-checked={!isThinking} tabIndex={-1}
                   onClick={() => {
                     setMode("regular")
-                    setModeOpen(false)
+                    closeModeMenu()
                   }}
                 >
                   <span className="cw-mode-item-head">
                     <Zap className="cw-mode-item-ico" />
                     <span className="cw-mode-left">
                       <span className="cw-mode-name">Fast</span>
-                      <span className="cw-mode-desc">Faster / fewer resources</span>
+                      <span className="cw-mode-desc">Quick answers</span>
                     </span>
                   </span>
                   {mode === "regular" ? <Check className="cw-check" /> : null}
@@ -2519,11 +2551,11 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
                 <button
                   type="button"
                   className="cw-mode-item"
-                  role="menuitem"
+                  role="menuitemradio" aria-checked={isThinking} tabIndex={-1}
                   onClick={() => {
                     if (!capabilities.deep) return
                     setMode("thinking")
-                    setModeOpen(false)
+                    closeModeMenu()
                   }}
                   disabled={!capabilities.deep}
                   title={!capabilities.deep ? DEEP_UNAVAILABLE : undefined}
@@ -2532,7 +2564,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
                     <Brain className="cw-mode-item-ico" />
                       <span className="cw-mode-left">
                         <span className="cw-mode-name">Deep</span>
-                        <span className="cw-mode-desc">{capabilities.deep ? "More thorough / reviews its answer" : "Temporarily unavailable"}</span>
+                        <span className="cw-mode-desc">{capabilities.deep ? "Research and verification" : "Temporarily unavailable"}</span>
                       </span>
                   </span>
                   {mode === "thinking" ? <Check className="cw-check" /> : null}
@@ -2545,6 +2577,13 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        {AgentWorkspace && <span className="cw-projects-wrap"><button className="cw-projects" type="button"
+          aria-haspopup="dialog" title={taskHint||"Open workspace"} data-task={taskStatus}
+          onMouseDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}
+          onClick={()=>{setModeOpen(false);setWorkspaceOpen(true)}} disabled={liveVoiceOpen}>
+          <PanelsTopLeft size={17} aria-hidden="true"/><span>Workspace</span>
+          {taskHint&&<i aria-hidden="true"/>}
+        </button></span>}
         {liveVoiceEnabled && <button ref={liveVoiceTriggerRef} type="button" aria-label="Open live voice" title="Call Mr. Pot" aria-expanded={liveVoiceOpen}
           disabled={loading || uploading} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
           onClick={() => {
@@ -2566,6 +2605,10 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
         </div>
       </header>
 
+      {AgentWorkspace && workspaceOpen && <AgentWorkspace visible={workspaceOpen!=="background"} createOnOpen={workspaceOpen==="create"}
+        computerEntry={typeof workspaceOpen==="object"?workspaceOpen:undefined}
+        deviceId={chatDeviceId} holdsPlace={holdsPlace}
+        onTaskStatus={setTaskStatus} onClose={()=>setWorkspaceOpen("background")} />}
       {liveVoiceOpen && <LiveVoiceCall audioActivation={liveVoiceAudioRef.current} onClose={() => setLiveVoiceOpen(false)} />}
 
       {/* ✅ only this area scrolls */}
@@ -2607,12 +2650,17 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
                   <p className="cw-guide-copy">
                     {m.guideCopy || m.content || "Explore Yuqi's portfolio."}
                   </p>
-                  <div className="cw-guide-actions">
+                  <div className={"cw-guide-actions" + (AgentWorkspace && index===0 ? " cw-quick-actions" : "")}>
                     <button type="button" className="cw-guide-btn" onClick={() => triggerSiteTour(m, index)}>
                       {m.guideButtonLabel || "Start web guide"}
                       <ArrowUpRight className="cw-guide-ico" aria-hidden="true" />
                     </button>
+                    {AgentWorkspace && index===0 && <button type="button" className="cw-new-task"
+                      disabled={loading || uploading || liveVoiceOpen} onClick={() => setWorkspaceOpen("create")}>
+                      <Plus size={16} aria-hidden="true" />New task
+                    </button>}
                   </div>
+                  {WorkspaceIntro && index===0 && <WorkspaceIntro />}
                 </div>
                 </>
               ) : m.role === "assistant" ? (
@@ -2638,6 +2686,9 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
                 renderTextWithLinks(m.content)
               )}
 
+              {WorkspaceIntro && m.role==="assistant" && !m.streaming && !m.errorCode && m.content && wasRequested(m) &&
+                messages[index-1]?.role==="user" &&
+                <WorkspaceIntro question={messages[index-1].content} openComputer={path=>setWorkspaceOpen({path})} />}
               {m.role === "assistant" && !m.streaming && !m.errorCode && m.content && wasRequested(m) ? (
                 <AnswerNavigation message={m} disabled={loading || uploading} onLocate={showTerm} onMinimize={onMinimize} />
               ) : null}
@@ -3664,6 +3715,112 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
           50% { opacity: 1; transform: scale(1.08); }
         }
 
+        /* The name and mode form one touch target. */
+        #__chat_widget_root .cw-identity {
+          all: unset;
+          box-sizing: border-box;
+          cursor: pointer;
+          display: grid;
+          grid-template-columns: 14px auto 14px;
+          align-items: center;
+          gap: 3px 4px;
+          min-height: 46px;
+          padding: 4px 7px;
+          margin-left: -7px;
+          color: var(--cwm-muted);
+          font: 500 12.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          letter-spacing: 0;
+          text-transform: none;
+          border-radius: 8px;
+          white-space: nowrap;
+        }
+        #__chat_widget_root .cw-identity .cw-title { grid-column: 1 / -1; }
+        #__chat_widget_root .cw-identity svg { color: inherit; width: 14px; height: 14px; margin: 0; filter: none; }
+        #__chat_widget_root .cw-identity.deep .cw-mode-ico { color: var(--cwm-accent); }
+        #__chat_widget_root .cw-identity:is(:hover,[aria-expanded=true]) { background: var(--cwm-fill); color: var(--cwm-ink); }
+        #__chat_widget_root#__chat_widget_root .cw-identity + .cw-mode-menu {
+          left: -42px !important;
+          transform: none;
+          top: calc(100% + 4px);
+          width: min(236px, calc(100vw - 62px));
+          padding: 5px;
+          border-radius: 12px !important;
+        }
+        #__chat_widget_root .cw-identity + .cw-mode-menu .cw-mode-item {
+          border-radius: 8px;
+          padding: 11px 10px;
+          align-items: center;
+          font-family: inherit;
+          color: var(--cwm-soft);
+          text-transform: none;
+          letter-spacing: 0;
+        }
+        #__chat_widget_root .cw-identity + .cw-mode-menu .cw-mode-item:is(:hover,:focus-visible,[aria-checked=true]) {
+          background: var(--cwm-fill);
+        }
+        #__chat_widget_root .cw-identity + .cw-mode-menu .cw-mode-desc { font-weight: 400; }
+        #__chat_widget_root .cw-identity + .cw-mode-menu .cw-check { color: var(--cwm-match-edge); }
+        #__chat_widget_root .cw-projects-wrap { display: flex; margin-right: 5px; }
+        #__chat_widget_root .cw-projects-wrap .cw-projects,
+        #__chat_widget_root .cw-quick-actions .cw-new-task {
+          all: unset;
+          box-sizing: border-box;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          height: 40px;
+          padding: 0 12px;
+          border-radius: 10px;
+          color: var(--cwm-match-ink);
+          background: var(--cwm-match-fill);
+          font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          text-transform: none;
+          letter-spacing: 0;
+          position: relative;
+          white-space: nowrap;
+          transition: background-color 150ms ease;
+        }
+        #__chat_widget_root .cw-projects-wrap .cw-projects:hover { background: var(--cwm-match-hover); }
+        #__chat_widget_root .cw-projects i {
+          position: absolute;
+          top: 1px;
+          right: 1px;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #168963;
+          box-shadow: 0 0 0 2px var(--cwm-surface);
+        }
+        #__chat_widget_root .cw-projects[data-task="paused"] i,
+        #__chat_widget_root .cw-projects[data-task="manual"] i { background: var(--cwm-accent); }
+        #__chat_widget_root .cw-quick-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        #__chat_widget_root#__chat_widget_root .cw-quick-actions .cw-guide-btn,
+        #__chat_widget_root .cw-quick-actions .cw-new-task {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          font-size: 13px !important;
+          height: 40px !important;
+          padding: 0 12px !important;
+          border-radius: 20px !important;
+          gap: 5px;
+        }
+        #__chat_widget_root .cw-quick-actions .cw-new-task { color: var(--cwm-ink); background: var(--cwm-fill); }
+        #__chat_widget_root .cw-quick-actions .cw-new-task:hover { background: var(--cwm-fill-strong); }
+        #__chat_widget_root :is(.cw-identity,.cw-projects,.cw-new-task,.cw-mode-item):focus-visible {
+          outline: 2px solid var(--cwm-match-edge);
+          outline-offset: 1px;
+        }
+        @media (max-width: 360px) {
+          #__chat_widget_root .cw-projects-wrap { margin-right: 0; }
+          #__chat_widget_root .cw-projects-wrap .cw-projects { padding: 0 9px; gap: 5px; }
+          #__chat_widget_root#__chat_widget_root .cw-quick-actions .cw-guide-btn,
+          #__chat_widget_root .cw-quick-actions .cw-new-task { padding: 0 9px !important; }
+        }
+        @media (max-width: 350px) {
+          #__chat_widget_root .cw-projects-wrap .cw-projects svg { display: none; }
+          #__chat_widget_root .cw-identity { padding-inline: 4px; margin-left: -4px; }
+        }
         /* AG-UI Mode Pills */
         #__chat_widget_root .cw-mode-pill {
           display: inline-flex;
