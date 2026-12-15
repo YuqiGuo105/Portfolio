@@ -56,9 +56,16 @@ function retrieve(goal,rows){
   return ranked.map(item=>item.row)
 }
 
-export function researchBrief(goal,project,metadata,scenarios){
-  const notes=retrieve(goal,projectNotes(project.content))
-  const lab=retrieve(goal,architectureNotes(metadata,scenarios))
+export async function researchBrief(goal,project,metadata,scenarios,call){
+  const notes=await call('search_project_notes',()=>retrieve(goal,projectNotes(project.content)))
+  const lab=await call('search_architecture',()=>retrieve(goal,architectureNotes(metadata,scenarios)))
+  // One extra lookup, only for a missing source. Use the documented
+  // component name, not the full text of a possibly unrelated passage.
+  if(!notes.length && lab.length){
+    notes.push(...await call('search_project_notes',()=>retrieve(lab[0].label,projectNotes(project.content))))
+  }else if(!lab.length && notes.length){
+    lab.push(...await call('search_architecture',()=>retrieve(notes[0].label,architectureNotes(metadata,scenarios))))
+  }
   const rows=[...notes,...lab]
   if(!rows.length)throw Error('No local evidence matched. Try a more specific technology or topic.')
   const missing=[]
@@ -70,4 +77,9 @@ export function researchBrief(goal,project,metadata,scenarios){
       {agent:'Project researcher',message:'Project text search · '+notes.length+' passages'},
       {agent:'Architecture researcher',message:'Architecture search · '+lab.length+' passages'},
     ]}
+}
+
+export function lookupPassages(tool,goal,project,metadata,scenarios){
+  const rows=tool==='search_project_notes'?projectNotes(project.content):architectureNotes(metadata,scenarios)
+  return retrieve(goal,rows)
 }

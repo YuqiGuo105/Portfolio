@@ -18,3 +18,8 @@ export const workspaceTasks = [
   {id:"notify", icon:Mail, label:"Notification delivery", prompt:"Trace notification delivery."},
   {id:"mcp", icon:Waypoints, label:"MCP tool execution", prompt:"Walk through an MCP tool call."},
 ]
+
+// A project lookup also uses the portfolio reader, but isn't a request to take a tour.
+const tourPrompt = workspaceTasks.find(task=>task.id==="tour").prompt
+export const isGuidedTour = goal => goal.trim()===tourPrompt ||
+  /^(?:portfolio tour|web tour|guided tour|show me around|网站导览|带我逛逛)[.!。！]?$/i.test(goal.trim())

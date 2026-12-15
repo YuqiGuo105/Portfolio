@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { ArrowUp, ArrowDownToLine, ArrowLeft, ChevronRight,
-  ChevronDown, FileText, History, Plus, X, LoaderCircle, FolderOpen, MessageCircle, Activity, Files, Monitor, Video } from "lucide-react"
+import { ArrowUp, ArrowDownToLine, ArrowLeft, ChevronRight, House,
+  ChevronDown, FileText, History, Plus, X, LoaderCircle, FolderOpen, MessageCircle, Activity, Files, Monitor, Video, Settings2 } from "lucide-react"
 import MrPotAvatar from "../MrPotAvatar"
 import WorkspaceFrame, {IconButton} from "./WorkspaceFrame"
 import WorkspaceProject, {names} from "./WorkspaceProject"
 import {createWorkspace} from "../../lib/workspace/runtime.mjs"
+import {liveEnabled} from "../../lib/workspace/livePlan.mjs"
+import {isGuidedTour,workspaceTasks} from "./workspaceTasks.mjs"
 import s from "./Workspace.module.css"
 
 const done = t => !t || ["complete","stopped","failed"].includes(t.status)
@@ -40,6 +42,31 @@ function usePopover(){
   return {menu,open,setOpen}
 }
 
+const settingsKey="mr-pot-workspace-controls"
+const modes=["Auto","Always","Manual"]
+function getSettings(){
+  let saved
+  try{saved=JSON.parse(localStorage.getItem(settingsKey))}catch{ /* Storage is optional. */ }
+  return {browser:modes.includes(saved?.browser)?saved.browser:"Auto",follow:saved?.follow!==false,tools:saved?.tools!==false,local:saved?.local===true}
+}
+
+function Settings({settings,change}){
+  const {menu,open,setOpen}=usePopover()
+  return <div ref={menu} className={s.settings}>
+    <IconButton icon={Settings2} name="Workspace settings" aria-expanded={open} onClick={()=>setOpen(!open)}/>
+    {open&&<section className={s.options} aria-label="Workspace settings">
+      <strong>Show browser</strong>
+      <div role="group" aria-label="Show browser">
+        {modes.map(value=><button key={value} aria-pressed={settings.browser===value}
+          onClick={()=>change("browser",value)}>{value}</button>)}
+      </div>
+      <label>Follow agent<input type="checkbox" checked={settings.follow} onChange={e=>change("follow",e.target.checked)}/></label>
+      <label>Show tool activity<input type="checkbox" checked={settings.tools} onChange={e=>change("tools",e.target.checked)}/></label>
+      {liveEnabled&&<label>Local mode<input type="checkbox" checked={settings.local} onChange={e=>change("local",e.target.checked)}/></label>}
+    </section>}
+  </div>
+}
+
 function ExportMenu({task,hasReports,onError,report}){
   const {menu,open,setOpen}=usePopover()
   const downloadTask=()=>{
@@ -64,15 +91,15 @@ function ExportMenu({task,hasReports,onError,report}){
 }
 
 
-function TaskInput({value,update,submit,disabled,follow,input,remaining}){
+function TaskInput({value,update,submit,disabled,follow,input,remaining,live}){
   return <form className={s.composer} onSubmit={e=>{e.preventDefault();submit(value)}}>
-    <textarea ref={input} aria-label={follow?"Follow-up task":"Task description"} rows={follow?2:1} value={value} maxLength={1600}
-      placeholder={follow?"Add a task to this project…":"Ask Mr Pot to explore…"} onChange={e=>update(e.target.value)}
+    <textarea ref={input} aria-label={follow?"Follow-up task":"Task description"} rows={1} value={value} maxLength={1600}
+      placeholder={live?"Ask about the public portfolio…":follow?"Add a task to this project…":"Ask Mr Pot to explore…"} onChange={e=>update(e.target.value)}
       onKeyDown={e=>{
         if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form.requestSubmit()}
       }}/>
     <div>
-      {follow?<small><MessageCircle/>Follow-up</small>:<small>{remaining} {remaining===1?"task":"tasks"} left today</small>}
+      {!liveEnabled&&remaining!=null&&(follow?<small><MessageCircle/>Follow-up</small>:<small>{remaining} {remaining===1?"task":"tasks"} left today</small>)}
       <button className={s.primary} disabled={disabled||!value.trim()} aria-label={follow?"Start follow-up":"Start task"}>
         <span>{follow?"Send":"Start task"}</span><ArrowUp/>
       </button>
@@ -101,8 +128,8 @@ function WorkspaceTabs({panel,show,active,media,blocked}){
 function ProjectHistory({projects,openRun}){
   const {menu,open,setOpen}=usePopover()
   return <div ref={menu} className={s.history}>
-    <button className={s.portfolioLink} aria-expanded={open} onClick={()=>setOpen(!open)}>
-      <History/>My projects<ChevronDown/>
+    <button className={s.portfolioLink} aria-label="My projects" title="My projects" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <History/><span>My projects</span><ChevronDown/>
     </button>
     {open&&<section className={s.recent} aria-label="Recent projects">
       {[...projects.values()].map(runs=>{
@@ -132,6 +159,14 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
   const [data,setData]=useState(null)
   const [past,setPast]=useState(null)
   const [tab,setTab]=useState(null)
+  const [settings,setSettings]=useState(getSettings)
+  const live=liveEnabled&&!settings.local
+  const [browser,setBrowser]=useState("Auto")
+  function change(key,value){
+    const next={...settings,[key]:value}
+    setSettings(next)
+    try{localStorage.setItem(settingsKey,JSON.stringify(next))}catch{ /* Keep session settings. */ }
+  }
   const [view,setView]=useState("library")
   const [drafts,setDrafts]=useState({})
   const [visit,setVisit]=useState(null)
@@ -227,8 +262,13 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
       setData(state)
       if(body.action==="start"){
         selection.current++
-        setPast(null);setView("project");setTab(null)
-        setDrafts(prev=>({...prev,[body.projectId||"new"]:""}))
+        setPast(null);setView("project");setBrowser(settings.browser)
+        const preset=workspaceTasks.find(t=>t.prompt===body.goal)
+        const walkthrough=isGuidedTour(body.goal)||["publish","visitors","answers","notify","mcp"].includes(preset?.id)
+        setTab(settings.browser!=="Manual"&&(state.task.live||walkthrough)?"computer":null)
+        const key=body.projectId||"new"
+        setDrafts(prev=>prev[key]===body.goal?{...prev,[key]:""}:prev)
+        if(compact)input.current?.blur()
       }
       return true
     }catch(err){
@@ -239,7 +279,7 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
   function start(goal,projectId){
     if(!goal.trim()||busy||!data)return
     if(!data.remaining){setError("Guided tasks reset at 00:00 UTC.");return}
-    const next={action:"start",goal,mode:"public",projectId}
+    const next={action:"start",goal,mode:"public",projectId,live}
     if(active)setConfirm(next)
     else send(next)
   }
@@ -275,32 +315,32 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
   }
   const project=view==="project"?task:null
   const media=project?.doc?.key==="videos"
-  const panel=tab||(media?"video":!project||compact?"chat":"activity")
+  // Only choose a default. A tab explicitly picked during inference wins.
+  const visual=project?.doc&&(project.doc.guided||!["brief","match","tour"].includes(project.doc.key))
+  const autoShow=project&&!past&&browser!=="Manual"&&(browser==="Always"||visual)
+  const panel=tab||(autoShow?media?"video":"computer":!project||compact?"chat":"activity")
   const browsing=!project&&(panel==="chat"||panel==="computer")
   function show(next){
     selection.current++
     if(!project&&latest&&next!=="chat")setView("project")
     setTab(next)
   }
-  const disabled=busy||!data||!data.remaining
-  function composer(group){
-    const key=group||"new"
-    return <TaskInput value={drafts[key]||""} update={value=>setDrafts(prev=>({...prev,[key]:value}))}
-      input={group?null:input} follow={!!group} remaining={data.remaining} submit={goal=>start(goal,group)} disabled={disabled}/>
-  }
+  const projectId=project?.projectId||project?.id
+  const draftKey=projectId||"new"
   const currentPath=location.startsWith("/work-single/")?"/projects":location.startsWith("/blog-single/")?"/blogs":
     location.startsWith("/videos/")||location==="/intro"?"/videos":location
   const navigation=<nav className={s.portfolioNav} aria-label="Portfolio navigation">
     {portfolio.map(([label,path])=><button key={path} aria-current={currentPath===path?"page":undefined}
       onClick={()=>setVisit({path})}>{label}</button>)}
   </nav>
-  const projectTitle=project&&projects.get(task.projectId||task.id)?.at(-1)?.title
+  const projectTitle=projects.get(projectId)?.at(-1)?.title
   return createPortal(<dialog ref={dialog} className={s.workspace} aria-label="Mr Pot Workspace" onCancel={e=>{e.preventDefault();back()}}>
     <header className={s.head} inert={confirm?"":undefined}>
       <button className={s.brand} aria-label="Back to chat" title="Back to chat" onClick={close}>
         <MrPotAvatar size="medium" state={active?"working":"idle"}/><strong>Mr Pot</strong>
       </button>
-      {project?<button className={s.return} onClick={()=>library()}><ArrowLeft/>Projects</button>:
+      <IconButton name="Portfolio home" icon={House} onClick={()=>{library();setVisit({path:"/"})}}/>
+      {project?<button className={s.return} aria-label="Projects" title="Projects" onClick={()=>library()}><ArrowLeft/><span>Projects</span></button>:
         projects.size>0&&<ProjectHistory projects={projects} openRun={openRun}/>}
       {project&&<strong className={s.crumb}>{projectTitle||task.doc?.title||task.goal}</strong>}
       <div className={s.tools}>
@@ -308,7 +348,8 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
           <LoaderCircle className={latest.status==="running"?s.spin:""}/><span>{names[latest.status]}</span>
         </button>}
         <ExportMenu task={project||null} hasReports={data?.history.some(t=>t.mode==="public"&&t.status==="complete")} onError={setError} report={runner.report}/>
-        <button className={s.primary} onClick={()=>library(true)} disabled={busy||!data}><Plus/>New project</button>
+        <Settings settings={settings} change={change}/>
+        <button className={s.primary} aria-label="New project" title="New project" onClick={()=>library(true)} disabled={busy||!data}><Plus/><span>New project</span></button>
         <IconButton name="Close workspace" icon={X} onClick={close}/>
       </div>
     </header>
@@ -323,16 +364,20 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
       </div>}
       {data&&<div className={s.portfolio} hidden={!browsing}>
         <WorkspaceFrame visit={visit} onLocation={setLocation} onTask={start} navigation={navigation} visible={visible&&browsing}/>
-        {panel==="chat"&&<div className={s.dock}>{composer()}</div>}
       </div>}
       {[latest,past?.task].filter(Boolean).map(run=>{
         const group=run.projectId||run.id
         return <WorkspaceProject key={run.id} task={run} runs={projects.get(group)||[]}
           visible={visible&&!!project&&task.id===run.id} compact={compact} send={send} busy={busy} openRun={openRun}
-          panel={project===run?panel:"activity"} show={show} blocked={!!confirm}
-          start={goal=>start(goal,group)} composer={composer(group)}/>
+          panel={project===run?panel:"activity"} show={show} blocked={!!confirm} settings={settings} change={change}
+          start={goal=>start(goal,group)}/>
       })}
     </main>
+    <div className={s.dock} inert={confirm?"":undefined}>
+      <TaskInput input={input} live={live} follow={!!projectId} remaining={data?.remaining}
+        value={drafts[draftKey]||""} update={value=>setDrafts(prev=>({...prev,[draftKey]:value}))}
+        submit={goal=>start(goal,projectId)} disabled={busy||!data?.remaining}/>
+    </div>
     <WorkspaceTabs panel={panel} show={show} active={project?!done(project):active} media={media} blocked={!!confirm}/>
     {confirm&&<div className={s.scrim}>
       <div className={s.popup} role="alertdialog" aria-label="Switch tasks">

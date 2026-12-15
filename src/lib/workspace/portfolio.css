@@ -105,6 +105,7 @@ article pre,table{display:block;overflow:auto;font-size:14px;background:#f1efe9;
 td,th{padding:6px;text-align:left;border-bottom:1px solid #d3d7d0}
 #evidence{scroll-margin:30px;border-radius:4px}
 .guiding{background:#d8f4e6;box-shadow:0 0 0 5px #d8f4e6;color:#0e503e}
+[data-path].guiding{border-radius:4px;outline:2px solid #19785e;outline-offset:4px}
 @media(max-width:830px){.hero h1{font-size:54px}.hero p{font-size:16px}.hero{gap:4%;padding:0}.cards{gap:16px 12px}.project strong{font-size:14px}}
 @media(max-width:610px){
   main{width:90%}nav{font-size:12px;gap:14px;min-height:58px;margin-bottom:24px}.brand{font-size:17px}

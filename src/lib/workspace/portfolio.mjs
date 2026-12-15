@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { ArrowUpRight, ArrowRight, ArrowLeft, Play, FileText, Layers, ChevronDown, FileSearch, BookOpen } from 'lucide-react'
-import { workspaceTasks } from '../../components/chat/workspaceTasks.mjs'
+import { isGuidedTour, workspaceTasks } from '../../components/chat/workspaceTasks.mjs'
 
 // Only the local, public MCP export is read. No production page, site JS,
 // visitor identifiers, third-party embeds or signed assets enter this reader.
@@ -69,10 +69,14 @@ for(const clip of clips){
     (clip.url?link(pathOf(clip),'Read more '+icon(ArrowRight),'back'):'')+
     '<div class="section"><h2>Up next</h2></div>'+clipList(related))
 }
-export function videoTask(goal){
-  if(!/\b(?:videos?|play|watch|clips?|demos?|film)\b|视频|短片|播放|放一下|宣传片/i.test(goal))return null
-  const play=/\b(?:play|watch|start)\b|播放|放一下|放个|看一下|我想看/i.test(goal)&&
+export const requestsVideo = goal => /\b(?:videos?|play|watch|clips?|demos?|film)\b|视频|短片|播放|放一下|宣传片/i.test(goal)
+export function requestsPlayback(goal){
+  return requestsVideo(goal)&&/\b(?:play|watch|start)\b|播放|放一下|放个|看一下|我想看/i.test(goal)&&
     !/推荐|不要|别放|不播放|recommend|do not|don't|without|not play|suggest/i.test(goal)
+}
+export function videoTask(goal){
+  if(!requestsVideo(goal))return null
+  const play=requestsPlayback(goal)
   const ranked=rankClips(goal)
   const selected=ranked[0]
   return {key:'videos',title:play?'Video playback':'Video recommendations',planner:'Local video catalog',
@@ -95,10 +99,12 @@ const taskShelf='<section class="tasks" aria-labelledby="agent-tasks">'+
   '<h2 id="agent-tasks">Agent tasks</h2><div class="task-grid">'+workspaceTasks.filter(t=>t.subtitle).map(taskButton).join('')+'</div>'+
   '<details data-tasks><summary><span>All '+workspaceTasks.length+' tasks</span><span>Show less</span>'+icon(ChevronDown)+'</summary>'+
   '<div class="task-grid">'+workspaceTasks.filter(t=>!t.subtitle).map(taskButton).join('')+'</div></details></section>'
-page('/','Yuqi Guo',intro,()=>'<section class="hero"><div><div class="kicker">Software engineer</div><h1>Yuqi Guo</h1>'+
+page('/','Yuqi Guo',intro,guided=>'<section class="hero"><div><div class="kicker">Software engineer</div><h1>Yuqi Guo</h1>'+
   summary(intro)+link('/intro',icon(Play,17)+' Watch the 60-second intro','play')+
   '</div><img class="portrait" src="/assets/images/profile-640.webp" alt="Yuqi Guo" width="320" height="480"></section>'+
-  taskShelf+'<div class="section"><h2>Selected projects</h2>'+link('/projects','All projects '+icon(ArrowRight))+'</div>'+cards(featured)+
+  (guided?'':taskShelf)+'<div class="section"><h2>Selected projects</h2>'+link('/projects','All projects '+icon(ArrowRight))+'</div>'+cards(featured)+
+  (guided?'<div class="section"><h2>Experience</h2>'+link('/experience','Work history '+icon(ArrowRight))+'</div>'+
+    '<p>'+esc(experience[0].title)+' · '+esc(experience[0].company)+'</p>':'')+
   '<div class="section"><h2>Writing</h2></div>'+writing())
 page('/intro','Introduction',clips[0].summary,pages.get(watchPath(clips[0])).body)
 page('/experience','Experience',job,()=>'<h1>Experience</h1>'+experience.map((role,i)=>
@@ -121,16 +127,49 @@ for(const item of [...projects,...articles]){
     '<article>'+markdown(item.body)+'</article>')
 }
 
-export function portfolioPage(path){
+export function portfolioPage(path,guided=false){
   const data=pages.get(path)
   if(!data)return null
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-    esc(data.label)+' · Yuqi Guo</title><style>'+css+'</style></head><body><main>'+data.body()+'</main></body></html>'
+    esc(data.label)+' · Yuqi Guo</title><style>'+css+'</style></head><body><main>'+data.body(guided)+'</main></body></html>'
 }
+
+export function readPublicStop({tool,target}){
+  let path=target
+  if(tool==='read_project'||tool==='read_article'){
+    const record=tool==='read_project'?byTitle(target):articles.find(item=>item.title.replace(' (E2E)','').startsWith(target))
+    if(!record)throw Error('The selected item is not in this portfolio.')
+    path=pathOf(record)
+  }
+  const page=pages.get(path)
+  if(!page)throw Error('That public page is unavailable.')
+  return {path,label:page.label,detail:page.detail,url:'https://www.yuqi.site'+path,
+    service:tool==='find_video'?'Video':tool==='read_article'?'Writing':tool==='read_project'?'Project':'Portfolio'}
+}
+
+// Captions accompany the same documents used for free browsing. The verifier
+// still checks the original evidence, never the narration or model output.
+const stops = new Map([
+  ['/','Meet Yuqi, a backend engineer working on distributed systems and AI.'],
+  ['/experience','At Goldman Sachs, Yuqi builds services for margin calculations.'],
+  ['/projects','Let’s open Portfolio Platform to see how the site works.'],
+  [pathOf(featured[0]),'Kafka carries publishing events to services like search and notifications.'],
+  [pathOf(featured[2]),'Three merged fixes span Spring AI Alibaba, LangExtract and the Kubernetes Java client.'],
+  ['/blogs','Next, a closer look at containers and orchestration.'],
+  [pathOf(articles[1]),'Docker packages applications. Kubernetes coordinates them across machines.'],
+])
 
 // Free navigation is independent of a run. A guided task opens the same
 // pages, checking their displayed evidence rather than a separate slide deck.
 export function portfolioTour(goal){
+  if(isGuidedTour(goal)){
+    const rows=Array.from(stops,([path,caption])=>{
+      const {label,detail}=pages.get(path)
+      return {label,detail,path,caption,service:'Portfolio',url:'https://www.yuqi.site'+path}
+    })
+    return {key:'tour',guided:true,title:'Portfolio tour',summary:'Experience, projects, open source and writing.',
+      source:'https://www.yuqi.site/',planner:'Guided browsing',rows}
+  }
   const paths = new Set()
   const overview = /portfolio tour|show me around|guided tour|introduce|who is yuqi|带我逛|介绍一下|导览/i.test(goal)
   if(overview)paths.add('/')

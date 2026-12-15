@@ -1,7 +1,7 @@
 import architecture from '../../../docs/architecture/platform-interactive-lab.json'
 import platform from '../../../scripts/portfolio-platform-project.json'
-import { researchBrief } from './brief.mjs'
-import { portfolioTour, videoTask } from './portfolio.mjs'
+import { researchBrief,lookupPassages } from './brief.mjs'
+import { portfolioTour, videoTask, requestsVideo, readPublicStop } from './portfolio.mjs'
 
 const { scenarios, componentMetadata } = architecture
 const project = platform.data
@@ -54,14 +54,51 @@ export function portfolioEvidence(key, goal='') {
       notes:componentMetadata[nodeId]?.reliability || []}))}
 }
 
-export function research(goal) {
-  const rule=routeGoal(goal)
-  const clip=videoTask(goal)
-  if(clip)return clip
-  if(rule==='brief')return researchBrief(goal,project,componentMetadata,scenarios)
-  if(rule!=='match'){
-    const tour=portfolioTour(goal)
-    if(tour)return tour
+// Called only as each selected tool starts, not when the plan arrives.
+export function openStop(action,goal){
+  const {tool,target}=action
+  if(tool==='get_project_architecture'||tool==='compare_skills'){
+    const document=portfolioEvidence(target,goal)
+    return {label:document.title,detail:document.summary,url:document.source,document,
+      service:target==='match'?'Skills':'Architecture',notes:document.rows.map(r=>r.label+': '+r.detail)}
   }
-  return {...portfolioEvidence(rule,goal),planner:'Portfolio workflows'}
+  if(tool==='search_project_notes'||tool==='search_architecture'){
+    const passages=lookupPassages(tool,goal,project,componentMetadata,scenarios)
+    if(!passages.length)return {label:action.label,service:'Evidence gap',gap:true,detail:'No matching public passage was found.'}
+    return {...passages[0],notes:passages.slice(1).map(row=>row.detail)}
+  }
+  return readPublicStop(action)
+}
+
+export async function research(goal,skill,call) {
+  const rule=routeGoal(goal)
+  // A model score is not permission to play media or to compare a role.
+  // Defer uncertain queries and explicit user constraints to the local rules.
+  const explicitVideo=requestsVideo(goal)
+  const explicitTour=/goldman|work history|open[ -]source|高盛|工作经历|开源/i.test(goal) ||
+    (/\b(?:blogs?|articles?|writing|projects?)\b|文章|博客|项目/i.test(goal) &&
+      !/publishing|publish|index(?:ed|ing)?|architecture|发布|架构|索引/i.test(goal))
+  const match=triggers[5].test(goal)&&tech.some(t=>has(goal,t))
+  let key=skill
+  if(explicitVideo)key='videos'
+  else if(rule==='brief')key='brief'
+  else if(match)key='match'
+  else if(explicitTour)key='tour'
+  else if(key==='match'&&!tech.some(t=>has(goal,t)))key=null
+  if(!key&&rule&&rule!=='match')key=rule
+  let doc
+  if(key==='videos'){
+    doc=await call('find_videos',()=>videoTask(explicitVideo?goal:'Recommend videos about '+goal))
+  }else if(key==='tour'||(!key&&!rule)){
+    doc=await call('search_portfolio',()=>portfolioTour(goal))
+    key=doc?'tour':rule
+  }
+  key ||= rule
+  if(key==='brief') doc=await researchBrief(goal,project,componentMetadata,scenarios,call)
+  else if(key==='match') doc=await call('compare_skills',()=>portfolioEvidence(key,goal))
+  else if(!doc&&Object.hasOwn(names,key)){
+    doc=await call('get_project_architecture',()=>portfolioEvidence(key,goal))
+  }
+  if(!doc)throw Error('Choose a portfolio workflow or a technical skill comparison.')
+  return {...doc,planner:key===skill?'MiniLM · on device':'Local rules'}
 }

@@ -58,18 +58,18 @@ h2{font-size:21px;margin:8px 0 4px}section{min-height:117px}footer{border-top:1p
 `
 
 // A script-free, navigable document shared by the visitor iframe and isolated browser.
-export function renderReader(doc,index) {
+export function renderReader(doc,index,overview=false) {
   const row=doc.rows[index]
-  const isList=['brief','match','pull','jobs'].includes(doc.key)
+  const isList=['agent','brief','match','pull','jobs'].includes(doc.key)
   const rows=isList
     ? '<div class="rows">'+doc.rows.map((r,i)=>'<details class="trigger"><summary role="link" data-step="'+i+'" class="row '+(r.gap?'gap':'')+'" '+(index===i?'aria-current="step"':'')+'>'+icon(r.gap?CircleHelp:doc.key==='match'?CircleCheck:Files)+escape(r.label)+'<small>'+escape(r.service)+'</small></summary></details>').join('')+'</div>'
     : diagram(doc,index)
   const title=escape(doc.title)
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>'+css+'</style></head><body><main>'+
     '<header><span class="brand">'+icon(Workflow,20)+(isList?'Research notes':'Architecture lab')+'</span><span>'+escape(row.service)+'</span></header>'+
-    '<h1>'+title+'</h1><p>'+escape(doc.summary)+'</p>'+rows+
+    '<h1>'+title+'</h1><p'+(overview?' id="evidence"':'')+'>'+escape(doc.summary)+'</p>'+rows+
     '<section><div class="note"><span>'+String(index+1).padStart(2,'0')+' / '+String(doc.rows.length).padStart(2,'0')+'</span>'+escape(row.service)+'</div>'+
-    '<h2>'+escape(row.label)+'</h2><p id="evidence">'+escape(row.detail)+'</p></section>'+
+    '<h2>'+escape(row.label)+'</h2><p'+(overview?'':' id="evidence"')+'>'+escape(row.detail)+'</p></section>'+
     '<footer><small>'+escape(new URL(row.url||doc.source).host)+'</small><div class="actions">'+
     (index?'<details class="trigger"><summary role="link" data-step="'+(index-1)+'">'+icon(ArrowLeft)+'Back</summary></details>':'')+
     (index<doc.rows.length-1?'<details class="trigger"><summary role="link" data-step="'+(index+1)+'">Next'+icon(ArrowRight)+'</summary></details>':'<details class="trigger"><summary role="link" data-step="0">Start over</summary></details>')+'</div></footer></main></body></html>'
