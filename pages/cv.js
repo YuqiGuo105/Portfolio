@@ -20,6 +20,8 @@ import Layout from "../src/layout/Layout";
 import SeoHead from "../src/components/SeoHead";
 import LogInDialog from "../src/components/LogInDialog";
 import { supabase } from "../src/supabase/supabaseClient";
+import { LIST_REVALIDATE_SECONDS, publicServerClient } from "../src/lib/publicContent.mjs";
+import { sanitize } from "../src/lib/sanitizeHtml";
 
 // Quill (and its CSS) must never be touched server-side.
 const ReactQuill = dynamic(
@@ -34,6 +36,91 @@ const ReactQuill = dynamic(
 const OWNER_EMAIL = "yuqi.guo17@gmail.com";
 const CV_BUCKET = "cv-images";
 const MAX_QUOTE_LEN = 600;
+
+// What the sheet holds when there is no résumé to show.
+const SKELETON_HTML = `<div class="cv-skeleton" role="status" aria-label="Loading the résumé">${"<span></span>".repeat(11)}</div>`;
+const EMPTY_HTML = '<p class="cv-empty">The résumé has not been published yet.</p>';
+const FAILED_HTML = '<p class="cv-empty">The résumé could not be loaded. Reload the page to try again.</p>';
+
+// The same date on the server and in every browser, whatever its locale or time zone.
+const UPDATED_FORMAT = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+// Cards that take the pointer's light; pull-request cards also lean toward it.
+const LIT_CARDS = ".resume-pr, .resume-platform .resume-system";
+const MAX_TILT_DEG = 4;
+
+// "1,900+" counts up as 0 → 1,900 and keeps its "+"; text that does not start with a number is left alone.
+function countUp(el) {
+  const text = el.textContent.trim();
+  const match = text.match(/^(\d[\d,]*)(.*)$/);
+  if (!match) return;
+  const target = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(target) || target <= 0) return;
+  const grouped = match[1].includes(",");
+  const started = performance.now();
+  const duration = 1100;
+  const frame = (now) => {
+    if (!el.isConnected) return;
+    const t = Math.min(1, (now - started) / duration);
+    const value = Math.round(target * (1 - Math.pow(1 - t, 3)));
+    el.textContent = (grouped ? value.toLocaleString("en-US") : String(value)) + match[2];
+    if (t < 1) requestAnimationFrame(frame);
+    else el.textContent = text;
+  };
+  requestAnimationFrame(frame);
+}
+
+// useLayoutEffect in the browser; on the server there is no layout to wait for.
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+const withoutPdfPointer = (html) =>
+  String(html || "").replace(/<a\b[^>]*\bdata-resume-pdf\b[^>]*>[\s\S]*?<\/a>/gi, "");
+
+// The résumé is in the first HTML (crawlers, link previews and a first-time visitor see it at once);
+// the browser still reads the latest row after load. The stored HTML carries a hidden pointer to the
+// PDF for tools, which is never part of the page.
+//
+// Local preview of résumé HTML that is not in the database yet (never in a production build):
+//   CV_PREVIEW_FILE=/path/to/resume.html npm run dev
+export async function getStaticProps() {
+  let initialCv = null;
+  let initialHtml = "";
+  if (process.env.NODE_ENV !== "production" && process.env.CV_PREVIEW_FILE) {
+    const { readFile } = await import("node:fs/promises");
+    const content = await readFile(process.env.CV_PREVIEW_FILE, "utf8");
+    return {
+      props: {
+        initialCv: { id: null, content, updated_at: new Date().toISOString() },
+        initialHtml: sanitize(withoutPdfPointer(content)),
+        previewFile: true,
+      },
+    };
+  }
+  try {
+    const client = publicServerClient();
+    if (client) {
+      const { data, error } = await client
+        .from("cv_content")
+        .select("id, content, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (data?.content) {
+        initialCv = data;
+        initialHtml = sanitize(withoutPdfPointer(data.content));
+      }
+    }
+  } catch (err) {
+    console.warn("cv: first HTML built without the résumé:", err?.message || err);
+  }
+  return { props: { initialCv, initialHtml }, revalidate: LIST_REVALIDATE_SECONDS };
+}
 
 const QUILL_FORMATS = [
   "header",
@@ -135,12 +222,13 @@ function wrapNthOccurrence(root, quote, n, annoId) {
   return false;
 }
 
-export default function CVPage() {
+export default function CVPage({ initialCv = null, initialHtml = "", previewFile = false }) {
   /* ---------------- state ---------------- */
   const [session, setSession] = useState(null);
   const [authLoaded, setAuthLoaded] = useState(false);
-  const [cvRow, setCvRow] = useState(null);
-  const [editorHtml, setEditorHtml] = useState("");
+  const [cvRow, setCvRow] = useState(initialCv);
+  const [cvState, setCvState] = useState(initialCv ? "ready" : "loading"); // loading | ready | failed
+  const [editorHtml, setEditorHtml] = useState(initialCv?.content || "");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -162,6 +250,7 @@ export default function CVPage() {
 
   const quillRef = useRef(null);
   const contentRef = useRef(null);
+  const countedRef = useRef(new Set());
   const popoverRef = useRef(null);
   const sideListRef = useRef(null);
 
@@ -189,6 +278,17 @@ export default function CVPage() {
     return container.innerHTML;
   }, [cvRow]);
 
+  const updatedLabel = useMemo(() => {
+    const at = cvRow?.updated_at ? new Date(cvRow.updated_at) : null;
+    return at && !Number.isNaN(at.getTime()) ? UPDATED_FORMAT.format(at) : "";
+  }, [cvRow]);
+
+  // Print styles and the pinned section names are scoped to this page through the body.
+  useEffect(() => {
+    document.body.classList.add("cv-route");
+    return () => document.body.classList.remove("cv-route");
+  }, []);
+
   /* ---------------- auth ---------------- */
   useEffect(() => {
     let mounted = true;
@@ -208,6 +308,8 @@ export default function CVPage() {
 
   /* ---------------- data ---------------- */
   const loadCv = useCallback(async () => {
+    // A local preview file stands in for the database row.
+    if (previewFile) return;
     const { data, error } = await supabase
       .from("cv_content")
       .select("id, content, updated_at, updated_by")
@@ -216,11 +318,14 @@ export default function CVPage() {
       .maybeSingle();
     if (error) {
       console.warn("load cv failed", error);
+      // Whatever came with the page stays on screen.
+      setCvState((state) => (state === "loading" ? "failed" : state));
       return;
     }
     setCvRow(data || null);
     setEditorHtml(data?.content || "");
-  }, []);
+    setCvState("ready");
+  }, [previewFile]);
 
   const loadComments = useCallback(async () => {
     const { data, error } = await supabase
@@ -244,12 +349,13 @@ export default function CVPage() {
 
   /* ---------------- highlight pass ---------------- */
   // Re-render content + apply highlights whenever content or comments change.
-  useLayoutEffect(() => {
+  useBrowserLayoutEffect(() => {
     if (editing) return;
     const root = contentRef.current;
     if (!root) return;
     root.innerHTML =
-      safeHtml || "<p><em>The CV has not been published yet.</em></p>";
+      safeHtml ||
+      (cvState === "loading" ? SKELETON_HTML : cvState === "failed" ? FAILED_HTML : EMPTY_HTML);
     // Track per-quote occurrence pointer so multiple comments on same quote
     // get the right n-th match, in author-supplied occurrence order.
     const sorted = [...comments]
@@ -268,6 +374,8 @@ export default function CVPage() {
       if (!mark) return;
       const id = mark.getAttribute("data-anno-id");
       setActiveAnnoId(id);
+      // A highlight opens its comment.
+      setReviewOpen(true);
       // Scroll comment into view
       requestAnimationFrame(() => {
         const el = sideListRef.current?.querySelector(
@@ -278,7 +386,7 @@ export default function CVPage() {
     };
     root.addEventListener("click", onClick);
     return () => root.removeEventListener("click", onClick);
-  }, [safeHtml, comments, editing]);
+  }, [safeHtml, comments, editing, cvState]);
 
   // Keep .is-active class on the highlighted mark.
   useEffect(() => {
@@ -293,6 +401,81 @@ export default function CVPage() {
         .forEach((m) => m.classList.add("is-active"));
     }
   }, [activeAnnoId, comments, safeHtml]);
+
+  /* ---------------- pointer light, tilt, counting numbers ---------------- */
+  // The sheet's children are replaced on every highlight pass, so the pointer is watched on the
+  // sheet itself. Nothing here runs for a reader who asked for reduced motion.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || editing) return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (!fine) return undefined;
+    let pending = 0;
+    let last = null;
+    const settle = (card) => {
+      card.style.removeProperty("--rx");
+      card.style.removeProperty("--ry");
+    };
+    const apply = () => {
+      pending = 0;
+      if (!last) return;
+      const { card, x, y } = last;
+      const box = card.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const px = (x - box.left) / box.width;
+      const py = (y - box.top) / box.height;
+      card.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+      card.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+      if (card.classList.contains("resume-pr")) {
+        card.style.setProperty("--rx", `${((0.5 - py) * 2 * MAX_TILT_DEG).toFixed(2)}deg`);
+        card.style.setProperty("--ry", `${((px - 0.5) * 2 * MAX_TILT_DEG).toFixed(2)}deg`);
+      }
+    };
+    const onMove = (e) => {
+      const card = e.target.closest?.(LIT_CARDS);
+      if (!card || !root.contains(card)) return;
+      last = { card, x: e.clientX, y: e.clientY };
+      if (!pending) pending = requestAnimationFrame(apply);
+    };
+    const onOut = (e) => {
+      const card = e.target.closest?.(LIT_CARDS);
+      if (card && !card.contains(e.relatedTarget)) {
+        if (last?.card === card) last = null;
+        settle(card);
+      }
+    };
+    root.addEventListener("pointermove", onMove);
+    root.addEventListener("pointerout", onOut);
+    return () => {
+      root.removeEventListener("pointermove", onMove);
+      root.removeEventListener("pointerout", onOut);
+      if (pending) cancelAnimationFrame(pending);
+    };
+  }, [editing]);
+
+  // Each big number counts up the first time it is seen, once per visit.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || editing || typeof IntersectionObserver === "undefined") return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const numbers = [...root.querySelectorAll(".resume-stats b")];
+    const waiting = numbers.filter((_, index) => !countedRef.current.has(index));
+    if (!waiting.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          observer.unobserve(entry.target);
+          countedRef.current.add(numbers.indexOf(entry.target));
+          countUp(entry.target);
+        });
+      },
+      { threshold: 0.6 }
+    );
+    waiting.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [safeHtml, comments, editing, cvState]);
 
   /* ---------------- selection -> floating "+" ---------------- */
   const handleContentMouseUp = useCallback(() => {
@@ -546,6 +729,10 @@ export default function CVPage() {
   };
 
   const requestEdit = () => {
+    if (previewFile) {
+      setStatusMsg("This is a local preview file. Editing is off.");
+      return;
+    }
     if (!session) {
       setPendingAction("edit");
       setShowLogin(true);
@@ -613,50 +800,52 @@ export default function CVPage() {
         description="Yuqi Guo is a software engineer specializing in backend systems, distributed platforms, and AI infrastructure."
       />
 
+      <div className="cv-progress" aria-hidden="true" />
+
       <section className="section">
         <div className="container">
-          <div className="cv-page">
-            <header className="cv-header cv-toolbar">
+          <div className={`cv-page${reviewOpen && !editing ? " cv-page--review" : ""}`}>
+            <header className="cv-toolbar">
               <div className="cv-toolbar-copy">
-                <span className="cv-kicker">YUQI.SITE / RESUME</span>
-                {cvRow?.updated_at && (
+                <nav className="cv-crumb" aria-label="Breadcrumb">
+                  <Link href="/">
+                    <a title="Back to portfolio">
+                      <ArrowLeft size={15} aria-hidden="true" /> yuqi.site
+                    </a>
+                  </Link>
+                  <span aria-hidden="true">/</span>
+                  <span aria-current="page">résumé</span>
+                </nav>
+                {updatedLabel && (
                   <p className="cv-meta">
-                    Last updated {new Date(cvRow.updated_at).toLocaleString()}
+                    Updated <time dateTime={cvRow.updated_at}>{updatedLabel}</time>
                   </p>
                 )}
               </div>
               <div className="cv-header-actions">
-                <Link href="/">
-                  <a className="btn btn-ghost" title="Back to portfolio">
-                    <ArrowLeft size={16} aria-hidden="true" /> Home
-                  </a>
-                </Link>
-                <button type="button" className="btn btn-ghost cv-icon-command" onClick={() => window.print()}>
+                <button type="button" className="cv-btn cv-btn--primary" onClick={() => window.print()}>
                   <Printer size={16} aria-hidden="true" /> Print
                 </button>
                 {comments.length > 0 && !editing && (
                   <button
                     type="button"
-                    className={`btn btn-ghost cv-icon-command${reviewOpen ? " is-active" : ""}`}
+                    className="cv-btn"
                     onClick={() => setReviewOpen((open) => !open)}
                     aria-pressed={reviewOpen}
                   >
-                    <MessageSquareText size={16} aria-hidden="true" /> Review
+                    <MessageSquareText size={16} aria-hidden="true" /> Comments
+                    <span className="cv-btn-count">{comments.length}</span>
                   </button>
                 )}
                 {authLoaded && !editing && (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={requestEdit}
-                  >
+                  <button type="button" className="cv-btn" onClick={requestEdit}>
                     <Pencil size={16} aria-hidden="true" /> Edit
                   </button>
                 )}
                 {session && !editing && (
                   <button
                     type="button"
-                    className="btn btn-ghost cv-signout"
+                    className="cv-btn cv-btn--icon"
                     onClick={handleSignOut}
                     title={`Sign out ${userEmail}`}
                     aria-label="Sign out"
@@ -667,7 +856,7 @@ export default function CVPage() {
               </div>
             </header>
 
-            {statusMsg && <div className="cv-status">{statusMsg}</div>}
+            {statusMsg && <div className="cv-status" role="status">{statusMsg}</div>}
 
             {editing && isOwner ? (
               <div className="cv-editor">
@@ -682,7 +871,7 @@ export default function CVPage() {
                 <div className="cv-editor-actions">
                   <button
                     type="button"
-                    className="btn"
+                    className="cv-btn cv-btn--primary"
                     onClick={handleSave}
                     disabled={saving}
                   >
@@ -690,7 +879,7 @@ export default function CVPage() {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="cv-btn"
                     onClick={handleCancel}
                     disabled={saving}
                   >
@@ -701,10 +890,12 @@ export default function CVPage() {
             ) : (
               <>
               <div className={`cv-doc-grid ${reviewOpen ? "cv-doc-grid--review" : "cv-doc-grid--reading"}`}>
+                {/* The first HTML comes with the page; from then on the highlight pass owns this node. */}
                 <article
                   ref={contentRef}
                   className="cv-content"
                   onMouseUp={handleContentMouseUp}
+                  dangerouslySetInnerHTML={{ __html: initialHtml || SKELETON_HTML }}
                 />
 
                 {reviewOpen && <aside className="cv-side">

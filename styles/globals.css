@@ -255,156 +255,331 @@ body.github-activity-open { overflow: hidden; }
 }
 
 /***********************************************************
- * CV page styles
+ * CV page (/cv)
+ *
+ * The résumé itself is database-owned HTML (classes resume-*), so its rules are written
+ * against that markup. One idea carries the page: the site's own letterhead. The same two
+ * typefaces and ink as the rest of yuqi.site, section names set in the margin, and colour
+ * only where something can be clicked.
  ***********************************************************/
-/* Light defaults (work for both light and dark site themes) */
-.cv-page {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 40px 0 80px;
-  color: #1f2937;
-  box-sizing: border-box;
+/* Night colours are the default, like the theme itself, which is dark until its script picks a skin. */
+.cv-page-wrap {
+  --cv-ink: #f2f4f5;
+  --cv-soft: #c5cdd2;
+  --cv-faint: #a2adb5;
+  --cv-paper: #2a3340;
+  --cv-wash: #323c4a;
+  --cv-rule: #3b4656;
+  --cv-rule-firm: #55627a;
+  --cv-accent: #ff8059;
+  --cv-accent-ink: #ffa184;
+  --cv-mark: rgba(255, 196, 92, 0.3);
+  --cv-mark-on: rgba(255, 196, 92, 0.55);
+  --cv-danger: #ff9a8f;
+  --cv-sheet-shadow: 0 34px 60px -44px rgba(0, 0, 0, 0.9);
+  --cv-pop-shadow: 0 22px 50px -18px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.3);
+  /* The "signal": four hues that run through the name, the rules, the cards and the pipeline. */
+  --cv-g1: #ff8a66;
+  --cv-g2: #ff6b9d;
+  --cv-g3: #a48bff;
+  --cv-g4: #4fd8e0;
+  --cv-g5: #ffc15e;
+  --cv-signal: linear-gradient(100deg, var(--cv-g1), var(--cv-g2) 36%, var(--cv-g3) 70%, var(--cv-g4));
+  --cv-card: rgba(255, 255, 255, 0.045);
+  --cv-card-line: rgba(255, 255, 255, 0.11);
+  --cv-merged: #a371f7;
+  --cv-live: #3fd68a;
+  --cv-glow-strength: 0.5;
+  --cv-serif: "Sorts Mill Goudy", Georgia, "Times New Roman", serif;
+  --cv-sans: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cv-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Once the page scrolls the site header is fixed and 120px tall. Below 1200px it is a solid bar,
+     so pinned things sit under it; wider, it is only the logo and buttons at the two edges. */
+  --cv-under-header: 142px;
+  --cv-sticky-top: var(--cv-under-header);
+  --cv-i-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E");
+  --cv-i-mail: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='20' height='16' x='2' y='4' rx='2'/%3E%3Cpath d='m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7'/%3E%3C/svg%3E");
+  --cv-i-github: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'/%3E%3C/svg%3E");
+  --cv-i-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E");
+  --cv-i-merge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Cpath d='M6 21V9a9 9 0 0 0 9 9'/%3E%3C/svg%3E");
+  --cv-i-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10'/%3E%3Cpath d='M7 17 17 7'/%3E%3C/svg%3E");
 }
-.cv-header {
+
+body.light-skin .cv-page-wrap {
+  --cv-ink: #1c2528;
+  --cv-soft: #465256;
+  --cv-faint: #606c6f;
+  --cv-paper: #fffdf9;
+  --cv-wash: #f4f0e9;
+  --cv-rule: #e4dfd5;
+  --cv-rule-firm: #c9c3b7;
+  --cv-accent: #ff8059;
+  --cv-accent-ink: #b4421c;
+  --cv-mark: #ffe4a6;
+  --cv-mark-on: #ffcf5c;
+  --cv-danger: #b42318;
+  --cv-sheet-shadow: 0 1px 0 rgba(28, 37, 40, 0.03), 0 34px 60px -44px rgba(28, 37, 40, 0.45);
+  --cv-pop-shadow: 0 22px 50px -18px rgba(28, 37, 40, 0.35), 0 2px 8px rgba(28, 37, 40, 0.08);
+  --cv-g1: #f2542d;
+  --cv-g2: #e6367a;
+  --cv-g3: #6c4cf5;
+  --cv-g4: #0c9fb0;
+  --cv-g5: #d98a00;
+  --cv-card: rgba(255, 255, 255, 0.72);
+  --cv-card-line: rgba(28, 37, 40, 0.1);
+  --cv-merged: #8250df;
+  --cv-live: #1a9f5c;
+  --cv-glow-strength: 0.42;
+}
+
+/* Section names stay pinned in the margin while their section scrolls; the theme's page
+   wrapper clips with overflow: hidden, which would switch position: sticky off. */
+body.cv-route .container-page {
+  overflow: clip;
+}
+
+@media (min-width: 1201px) {
+  .cv-page-wrap {
+    --cv-sticky-top: 34px;
+  }
+}
+
+.cv-page-wrap .section {
+  padding: 138px 0 0;
+}
+
+.cv-page {
+  /* Narrow enough that the text clears the site's floating header buttons on a 1440px laptop. */
+  position: relative;
+  isolation: isolate;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 0 112px;
+  box-sizing: border-box;
+  color: var(--cv-ink);
+  font-family: var(--cv-sans);
+  font-weight: 400;
+}
+/* Colour behind the sheet: three soft lights that drift. */
+.cv-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -90px;
+  left: 50%;
+  width: min(1560px, 160vw);
+  height: 820px;
+  translate: -50% 0;
+  background:
+    radial-gradient(34% 44% at 20% 36%, color-mix(in srgb, var(--cv-g1) 46%, transparent), transparent 72%),
+    radial-gradient(32% 42% at 80% 24%, color-mix(in srgb, var(--cv-g3) 46%, transparent), transparent 72%),
+    radial-gradient(28% 38% at 56% 74%, color-mix(in srgb, var(--cv-g4) 34%, transparent), transparent 72%);
+  opacity: var(--cv-glow-strength);
+  pointer-events: none;
+  animation: cvDrift 24s ease-in-out infinite alternate;
+}
+/* How far down the résumé the reader is. Drawn only where the browser can tie it to the scroll. */
+.cv-progress {
+  display: none;
+}
+@supports (animation-timeline: scroll()) {
+  .cv-progress {
+    display: block;
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 95;
+    height: 3px;
+    background: var(--cv-signal);
+    transform-origin: 0 50%;
+    scale: 0 1;
+    pointer-events: none;
+    animation: cvProgress linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+/* ---- buttons: the theme styles every <button>, so each one here is set in full ---- */
+.cv-page-wrap .cv-btn,
+.cv-page-wrap .cv-link-btn,
+.cv-page-wrap .cv-pill-btn,
+.cv-page-wrap .cv-anno-close,
+.cv-page-wrap .cv-side-delete,
+.cv-page-wrap .cv-add-comment-btn {
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  font-family: var(--cv-sans);
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+.cv-page-wrap .cv-btn::before,
+.cv-page-wrap .cv-link-btn::before,
+.cv-page-wrap .cv-pill-btn::before,
+.cv-page-wrap .cv-anno-close::before,
+.cv-page-wrap .cv-side-delete::before,
+.cv-page-wrap .cv-add-comment-btn::before {
+  content: none;
+}
+.cv-page-wrap .cv-btn:focus-visible,
+.cv-page-wrap .cv-link-btn:focus-visible,
+.cv-page-wrap .cv-pill-btn:focus-visible,
+.cv-page-wrap .cv-anno-close:focus-visible,
+.cv-page-wrap .cv-side-delete:focus-visible,
+.cv-page-wrap .cv-add-comment-btn:focus-visible,
+.cv-page-wrap .cv-crumb a:focus-visible,
+.cv-page-wrap .cv-content a:focus-visible {
+  outline: 2px solid var(--cv-accent) !important;
+  outline-offset: 3px;
+}
+
+.cv-page-wrap .cv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  color: var(--cv-ink);
+  background: transparent;
+  border: 1px solid var(--cv-rule-firm);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cv-page-wrap .cv-btn:hover {
+  color: var(--cv-ink);
+  background: var(--cv-paper);
+  border-color: var(--cv-ink);
+}
+.cv-page-wrap .cv-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cv-page-wrap .cv-btn svg {
+  flex: 0 0 auto;
+}
+.cv-page-wrap .cv-btn--primary,
+.cv-page-wrap .cv-btn[aria-pressed="true"] {
+  color: var(--cv-paper);
+  background: var(--cv-ink);
+  border-color: var(--cv-ink);
+}
+.cv-page-wrap .cv-btn--primary:hover {
+  color: #1c2528;
+  background: var(--cv-accent);
+  border-color: var(--cv-accent);
+}
+.cv-page-wrap .cv-btn[aria-pressed="true"]:hover {
+  color: var(--cv-paper);
+  background: var(--cv-ink);
+}
+.cv-page-wrap .cv-btn--icon {
+  width: 40px;
+  padding: 0;
+}
+.cv-btn-count {
+  min-width: 20px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cv-wash);
+  color: var(--cv-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.cv-btn[aria-pressed="true"] .cv-btn-count {
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+}
+
+/* ---- toolbar ---- */
+.cv-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 28px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid #e5e7eb;
+  gap: 14px 24px;
+  margin: 0 0 22px;
 }
-.cv-title {
-  font-size: 2.4rem;
-  margin: 0 0 6px;
-  letter-spacing: -0.01em;
+.cv-toolbar-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.cv-crumb {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--cv-faint);
+  font-family: var(--cv-mono);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.cv-page-wrap .cv-crumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--cv-ink);
+  text-decoration: none;
+  transition: color 0.16s ease;
+}
+.cv-page-wrap .cv-crumb a svg {
+  transition: transform 0.16s ease;
+}
+.cv-page-wrap .cv-crumb a:hover {
+  color: var(--cv-accent-ink);
+}
+.cv-page-wrap .cv-crumb a:hover svg {
+  transform: translateX(-3px);
+}
+.cv-crumb [aria-current] {
+  color: var(--cv-soft);
 }
 .cv-meta {
   margin: 0;
-  color: #6b7280;
-  font-size: 0.9rem;
+  padding-left: 14px;
+  border-left: 1px solid var(--cv-rule-firm);
+  color: var(--cv-faint);
+  font-size: 13px;
+  line-height: 1.2;
 }
 .cv-header-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.cv-header-actions .btn,
-.cv-editor-actions .btn {
-  padding: 8px 18px;
-  font-size: 0.9rem;
-  border-radius: 6px;
-  cursor: pointer;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
-  text-decoration: none;
-  display: inline-block;
-  font-weight: 500;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.cv-header-actions .btn:hover,
-.cv-editor-actions .btn:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #ffffff;
-}
-.cv-header-actions .btn.btn-ghost,
-.cv-editor-actions .btn.btn-ghost {
-  background: #ffffff;
-  color: #2563eb;
-  border-color: #2563eb;
-}
-.cv-header-actions .btn.btn-ghost:hover,
-.cv-editor-actions .btn.btn-ghost:hover {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border-color: #1d4ed8;
-}
-.cv-header-actions .btn:disabled,
-.cv-editor-actions .btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-/* ---- export toolbar (above content window) ---- */
-.cv-export-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 8px;
-}
-.cv-export-wrap {
-  position: relative;
-  display: inline-block;
-}
-.cv-export-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: transparent;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  color: #374151;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
-}
-.cv-export-trigger:hover {
-  background: #f3f4f6;
-  border-color: #9ca3af;
-}
-.cv-export-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 9999;
-  min-width: 190px;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
-}
-.cv-export-menu li button {
-  display: block;
-  width: 100%;
-  padding: 9px 16px;
-  background: none;
-  border: none;
-  text-align: left;
-  font-size: 0.9rem;
-  color: #374151;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.cv-export-menu li button:hover {
-  background: #f3f4f6;
-  color: #111827;
-}
 
 .cv-status {
-  margin: 12px 0;
-  padding: 10px 14px;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  color: var(--cv-ink);
+  background: var(--cv-wash);
+  border: 1px solid var(--cv-rule);
+  border-left: 3px solid var(--cv-accent);
   border-radius: 6px;
-  color: #92400e;
-  font-size: 0.92rem;
+  font-size: 14px;
+  line-height: 1.45;
 }
+
+/* ---- owner's editor ---- */
 .cv-editor {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
   padding: 12px;
+  color: #1c2528;
+  background: #fff;
+  border: 1px solid var(--cv-rule);
+  border-radius: 6px;
 }
 .cv-editor .ql-toolbar.ql-snow,
 .cv-editor .ql-container.ql-snow {
-  border-color: #e5e7eb;
+  border-color: #e4dfd5;
 }
 .cv-editor .ql-container {
   min-height: 420px;
@@ -412,454 +587,1403 @@ body.github-activity-open { overflow: hidden; }
 }
 .cv-editor-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   margin-top: 14px;
 }
-.cv-content {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 32px 36px;
-  line-height: 1.65;
-  font-size: 1rem;
+.cv-page-wrap .cv-editor-actions .cv-btn {
+  color: #1c2528;
+  border-color: #c9c3b7;
 }
-.cv-content h1, .cv-content h2, .cv-content h3 {
-  margin-top: 1.2em;
-  margin-bottom: 0.5em;
-  letter-spacing: -0.01em;
+.cv-page-wrap .cv-editor-actions .cv-btn--primary {
+  color: #fffdf9;
+  background: #1c2528;
+  border-color: #1c2528;
 }
-.cv-content img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-  margin: 12px 0;
-}
-.cv-content a { color: #2563eb; text-decoration: underline; }
-.cv-content ul, .cv-content ol { padding-left: 1.4em; }
-.cv-content blockquote {
-  border-left: 3px solid #d1d5db;
-  margin: 1em 0;
-  padding: 0.2em 1em;
-  color: #4b5563;
+.cv-page-wrap .cv-editor-actions .cv-btn--primary:hover {
+  color: #1c2528;
+  background: #ff8059;
+  border-color: #ff8059;
 }
 
-/* Comments */
-.cv-comments { margin-top: 48px; }
-.cv-comments-title {
-  font-size: 1.4rem;
-  margin: 0 0 16px;
-  border-bottom: 1px solid #e5e7eb;
-  padding-bottom: 8px;
-}
-.cv-comment-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 24px;
-}
-.cv-comment-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-@media (max-width: 600px) {
-  .cv-comment-row { grid-template-columns: 1fr; }
-  .cv-content { padding: 22px 18px; }
-  .cv-title { font-size: 1.8rem; }
-
-  /* Page wrapper */
-  .cv-page { padding: 20px 0 60px; }
-
-  /* Header: stack title + actions vertically */
-  .cv-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-  .cv-title { font-size: 1.6rem; }
-
-  /* Profile pill: allow wrapping, shrink email text */
-  .cv-profile {
-    flex-wrap: wrap;
-    border-radius: 14px;
-    padding: 10px 12px;
-    gap: 8px;
-  }
-  .cv-profile .cv-profile-text {
-    font-size: 0.8rem;
-    word-break: break-all;
-    flex: 1;
-    min-width: 0;
-  }
-
-  /* Content card padding */
-  .cv-content { padding: 18px 14px; font-size: 0.95rem; }
-
-  /* Side comment panel: make it collapsible feel via scrollable box */
-  .cv-side {
-    max-height: 300px;
-  }
-
-  /* Floating "Add comment" pill: fix to viewport center-bottom on mobile */
-  .cv-add-comment-btn {
-    position: fixed;
-    bottom: 72px;
-    left: 50% !important;
-    top: auto !important;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    z-index: 9999;
-  }
-  .cv-add-comment-btn:hover {
-    transform: translateX(-50%);
-  }
-
-  /* Annotation popover: fix to viewport, full-width */
-  .cv-anno-popover {
-    position: fixed;
-    bottom: 0;
-    left: 0 !important;
-    top: auto !important;
-    transform: none;
-    width: 100%;
-    max-width: 100%;
-    border-radius: 18px 18px 0 0;
-    box-shadow: 0 -8px 40px rgba(15, 23, 42, 0.22);
-    animation: cvSlideUp 0.2s ease-out;
-  }
-  .cv-anno-arrow { display: none; }
-
-  @keyframes cvSlideUp {
-    from { transform: translateY(100%); }
-    to   { transform: translateY(0); }
-  }
-
-  /* Export toolbar */
-  .cv-export-toolbar { justify-content: flex-start; }
-}
-.cv-comment-form input,
-.cv-comment-form textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font: inherit;
-  background: #fff;
-  color: #111827;
-}
-.cv-comment-form textarea { resize: vertical; }
-.cv-comment-form .btn {
-  align-self: flex-start;
-  padding: 9px 18px;
-  background: #111827;
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.cv-comment-form .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.cv-comment-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.cv-comment {
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  padding: 14px 16px;
-  background: #fff;
-}
-.cv-comment-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 6px;
-  font-size: 0.92rem;
-}
-.cv-comment-date { color: #6b7280; }
-.cv-comment-body {
-  margin: 0;
-  white-space: pre-wrap;
-  line-height: 1.55;
-  color: #1f2937;
-}
-.cv-comment-empty {
-  color: #6b7280;
-  font-style: italic;
-  padding: 8px 0;
-}
-
-/* CV: profile pill + annotation card (Google-Docs-style) */
-.cv-profile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 0 0 24px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  border-radius: 999px;
-  font-size: 0.92rem;
-}
-.cv-profile .cv-profile-text { color: #1f2937; }
-.cv-profile .muted { color: #6b7280; }
-.cv-link-btn {
-  background: none;
-  border: none;
-  color: #2563eb;
-  font: inherit;
-  cursor: pointer;
-  padding: 4px 10px;
-  border-radius: 6px;
-  margin-left: auto;
-  transition: background 0.15s ease;
-}
-.cv-link-btn:hover { background: #eff6ff; text-decoration: underline; }
-.cv-link-btn.primary { color: #2563eb; font-weight: 500; }
-
-.cv-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #7c3aed;
-  color: #fff;
-  font-weight: 600;
-  font-size: 0.85rem;
-  flex-shrink: 0;
-}
-.cv-avatar.lg { width: 36px; height: 36px; font-size: 0.95rem; }
-.cv-avatar.muted { background: #d1d5db; color: #4b5563; }
-
-/* Annotation card */
-.cv-annotation-card {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 24px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: box-shadow 0.15s ease, border-color 0.15s ease;
-}
-.cv-annotation-card.is-focused {
-  border-color: #c7d2fe;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
-}
-.cv-annotation-author {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.cv-annotation-name { font-weight: 600; color: #1f2937; }
-.cv-annotation-guest {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.cv-annotation-guest input {
-  width: 100%;
-  padding: 8px 10px;
-  font: inherit;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  background: #fff;
-  color: #111827;
-}
-@media (max-width: 600px) {
-  .cv-annotation-guest { grid-template-columns: 1fr; }
-}
-.cv-annotation-input {
-  width: 100%;
-  padding: 10px 14px;
-  font: inherit;
-  color: #111827;
-  background: #fff;
-  border: 1px solid #2563eb;
-  border-radius: 999px;
-  outline: none;
-}
-.cv-annotation-input::placeholder { color: #6b7280; }
-.cv-annotation-card:not(.is-focused) .cv-annotation-input {
-  border-color: #d1d5db;
-}
-.cv-annotation-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-}
-.cv-pill-btn {
-  background: #2563eb;
-  color: #ffffff;
-  border: 1px solid #2563eb;
-  padding: 8px 18px;
-  border-radius: 6px;
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.cv-pill-btn:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-}
-.cv-pill-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-  background: #93c5fd;
-  border-color: #93c5fd;
-}
-
-/* ── CV inline-comment layout ──────────────────────────────────────────────── */
+/* ---- the sheet ---- */
 .cv-doc-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
   align-items: start;
   position: relative;
 }
-@media (max-width: 980px) {
-  .cv-doc-grid { grid-template-columns: 1fr; gap: 20px; }
+.cv-doc-grid--review {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+/* With the comments open the page widens, so the sheet keeps its margin column. */
+.cv-page--review {
+  max-width: 1180px;
 }
 
 .cv-content {
-  user-select: text;
-  -webkit-user-select: text;
+  --cv-pad-x: 76px;
+  --cv-pad-y: 64px;
+  container: cv-sheet / inline-size;
   position: relative;
+  padding: var(--cv-pad-y) var(--cv-pad-x) 58px;
+  overflow: clip;
+  color: var(--cv-soft);
+  background: var(--cv-paper);
+  border: 1px solid var(--cv-rule);
+  border-radius: 18px;
+  box-shadow: var(--cv-sheet-shadow);
+  font-family: var(--cv-sans);
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.62;
+  -webkit-user-select: text;
+  user-select: text;
+  animation: cvSheetIn 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-/* Highlight marks */
-.cv-mark {
-  background: linear-gradient(transparent 55%, #fde68a 55%);
-  cursor: pointer;
-  padding: 0 1px;
+/* Free-form content (anything that is not the resume-* markup) still reads as a document. */
+.cv-content :where(h1, h2, h3, h4) {
+  margin: 1.4em 0 0.5em;
+  font-family: var(--cv-serif);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.cv-content h1,
+.cv-content h2,
+.cv-content h3,
+.cv-content h4 {
+  color: var(--cv-ink);
+}
+.cv-content :where(h1) { font-size: 2.2em; }
+.cv-content :where(h2) { font-size: 1.5em; }
+.cv-content :where(h3) { font-size: 1.2em; }
+.cv-content :where(h4) { font-size: 1.05em; }
+.cv-content :where(p) { margin: 0 0 0.9em; }
+.cv-content :where(ul, ol) {
+  margin: 0 0 1em;
+  padding-left: 1.3em;
+  list-style-position: outside;
+}
+.cv-content :where(img) {
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+  border-radius: 4px;
+}
+.cv-content strong,
+.cv-content b {
+  color: var(--cv-ink);
+  font-weight: 500;
+}
+.cv-content a:any-link {
+  color: var(--cv-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--cv-accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.cv-content a:any-link:hover {
+  color: var(--cv-accent-ink);
+}
+.cv-content blockquote {
+  margin: 1em 0;
+  padding: 0.2em 1em;
+  color: var(--cv-soft);
+  border-left: 2px solid var(--cv-rule-firm);
+  font: inherit;
+}
+.cv-content blockquote::before {
+  content: none;
+}
+/* Colours pasted in with old content must not fight the night theme. */
+body:not(.light-skin) .cv-content [style*="color"] {
+  color: inherit !important;
+  background-color: transparent !important;
+}
+
+/* ---- letterhead ---- */
+.cv-content .resume-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 34px;
+  /* The rule under the letterhead is the signal, flowing. */
+  background: linear-gradient(90deg, var(--cv-g1), var(--cv-g2), var(--cv-g3), var(--cv-g4), var(--cv-g1)) 0 100% / 200% 2px repeat-x;
+  animation: cvFlowLine 7s linear infinite;
+}
+/* Light behind the name, bled to the sheet's edges… */
+.cv-content .resume-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: calc(var(--cv-pad-y) * -1 - 60px) calc(var(--cv-pad-x) * -1 - 80px) 96px;
+  background:
+    radial-gradient(40% 58% at 12% 32%, color-mix(in srgb, var(--cv-g1) 50%, transparent), transparent 72%),
+    radial-gradient(38% 60% at 50% 6%, color-mix(in srgb, var(--cv-g2) 40%, transparent), transparent 72%),
+    radial-gradient(42% 64% at 90% 36%, color-mix(in srgb, var(--cv-g3) 52%, transparent), transparent 72%),
+    radial-gradient(34% 48% at 68% 96%, color-mix(in srgb, var(--cv-g4) 36%, transparent), transparent 72%);
+  opacity: calc(var(--cv-glow-strength) * 1.25);
+  pointer-events: none;
+  animation: cvAurora 18s ease-in-out infinite alternate;
+}
+/* …under a dot grid, fading into the paper before the rule. */
+.cv-content .resume-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--cv-pad-y) * -1) calc(var(--cv-pad-x) * -1) 2px;
+  background:
+    linear-gradient(to bottom, transparent 28%, var(--cv-paper) 100%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--cv-ink) 20%, transparent) 1px, transparent 1.6px) 0 0 / 22px 22px;
+  pointer-events: none;
+}
+.cv-content .resume-hero h1 {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding-bottom: 0.1em;
+  color: var(--cv-ink);
+  background: linear-gradient(100deg, var(--cv-g1) 0%, var(--cv-g2) 25%, var(--cv-g3) 50%, var(--cv-g4) 75%, var(--cv-g1) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-family: var(--cv-serif);
+  font-size: 60px;
+  font-size: clamp(42px, 10.6cqi, 94px);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: 0.045em;
+  animation: cvFlowText 12s linear infinite, cvHeroIn 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cv-content .resume-hero h1::selection,
+.cv-content .resume-stats b::selection,
+.cv-content .resume-hero h1 .cv-mark,
+.cv-content .resume-stats b .cv-mark {
+  -webkit-text-fill-color: var(--cv-ink);
+}
+.cv-content .resume-headline {
+  margin: 12px 0 0;
+  color: var(--cv-soft);
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-wrap: balance;
+  animation: cvHeroIn 0.7s 0.08s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cv-content .resume-headline span {
+  margin: 0 0.3em;
+  color: var(--cv-rule-firm);
+}
+.cv-content .resume-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px 28px;
+  margin: 18px 0 0;
+}
+.cv-content .resume-contact a:any-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 0 14px 0 11px;
+  color: var(--cv-ink);
+  background: var(--cv-card);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: translate 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
+  animation: cvHeroIn 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cv-content .resume-contact a:nth-child(1) { animation-delay: 0.14s; }
+.cv-content .resume-contact a:nth-child(2) { animation-delay: 0.2s; }
+.cv-content .resume-contact a:nth-child(3) { animation-delay: 0.26s; }
+.cv-content .resume-contact a:nth-child(4) { animation-delay: 0.32s; }
+.cv-content .resume-contact a::before,
+.cv-content .resume-project-links a::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  background: var(--cv-accent-ink);
+  -webkit-mask: var(--cv-i-globe) center / contain no-repeat;
+  mask: var(--cv-i-globe) center / contain no-repeat;
+}
+.cv-content .resume-contact a[href^="tel:"]::before {
+  -webkit-mask-image: var(--cv-i-phone);
+  mask-image: var(--cv-i-phone);
+}
+.cv-content .resume-contact a[href^="mailto:"]::before {
+  -webkit-mask-image: var(--cv-i-mail);
+  mask-image: var(--cv-i-mail);
+}
+.cv-content .resume-contact a[href*="github.com"]::before,
+.cv-content .resume-project-links a[href*="github.com"]::before {
+  -webkit-mask-image: var(--cv-i-github);
+  mask-image: var(--cv-i-github);
+}
+.cv-content .resume-contact a:any-link:hover {
+  color: var(--cv-ink);
+  border-color: color-mix(in srgb, var(--cv-g3) 70%, transparent);
+  box-shadow: 0 12px 26px -16px var(--cv-g3);
+  text-decoration: none;
+  translate: 0 -2px;
+}
+
+/* ---- sections ---- */
+.cv-content .resume-section {
+  margin: 0;
+  padding: 30px 0 6px;
+  border-top: 1px solid var(--cv-rule);
+}
+.cv-content .resume-hero + .resume-section {
+  border-top: 0;
+}
+.cv-content .resume-section > h2 {
+  margin: 0 0 16px;
+  padding: 0;
+  color: var(--cv-ink);
+  border: 0;
+  font-family: var(--cv-serif);
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1.16;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cv-content .resume-section > h2::before {
+  content: "";
+  display: block;
+  width: 30px;
+  height: 3px;
+  margin: 0 0 12px;
+  background: var(--cv-signal);
+  border-radius: 3px;
+}
+.cv-content .resume-section-intro {
+  max-width: 62ch;
+  margin: -4px 0 18px;
+  color: var(--cv-soft);
+}
+
+/* skills: one block per group */
+.cv-content .resume-skill-row {
+  display: block;
+  padding: 0 0 18px;
+}
+.cv-content .resume-skill-row strong {
+  display: block;
+  margin: 0 0 5px;
+  color: var(--cv-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.cv-content .resume-skill-row p {
+  margin: 0;
+  color: var(--cv-soft);
+  font-size: 15px;
+  line-height: 1.6;
+}
+/* The "|" between languages and frameworks becomes a line break. */
+.cv-content .resume-skill-row span {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  color: transparent;
+  font-size: 0;
+}
+
+/* entries */
+.cv-content .resume-entry {
+  margin: 0;
+  padding: 0 0 26px;
+}
+.cv-content .resume-entry-header,
+.cv-content .resume-education-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 28px;
+}
+.cv-content .resume-entry-header > div:first-child,
+.cv-content .resume-education-row > div:first-child {
+  min-width: 0;
+}
+.cv-content .resume-entry-header h3,
+.cv-content .resume-education-row h3,
+.cv-content .resume-system h3 {
+  margin: 0;
+  color: var(--cv-ink);
+  font-family: var(--cv-sans);
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+}
+.cv-content .resume-entry-header p,
+.cv-content .resume-education-row p {
+  margin: 3px 0 0;
+  color: var(--cv-soft);
+  font-size: 15px;
+  font-style: normal;
+  line-height: 1.45;
+}
+.cv-content .resume-entry-meta,
+.cv-content .resume-education-row > div:last-child {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: end;
+  gap: 3px;
+  padding-top: 3px;
+  color: var(--cv-faint);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-align: right;
+  white-space: nowrap;
+}
+/* Dates first: they are what a reader scans for. */
+.cv-content .resume-entry-meta time,
+.cv-content .resume-education-row time {
+  order: -1;
+  color: var(--cv-ink);
+  font-style: normal;
+  font-weight: 500;
+}
+.cv-content .resume-entry ul,
+.cv-content .resume-system ul {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  list-style: disc outside;
+}
+.cv-content .resume-entry li,
+.cv-content .resume-system li {
+  margin: 0 0 8px;
+  padding-left: 4px;
+}
+.cv-content .resume-entry li:last-child,
+.cv-content .resume-system li:last-child {
+  margin-bottom: 0;
+}
+.cv-content .resume-entry li::marker,
+.cv-content .resume-system li::marker {
+  color: var(--cv-accent);
+}
+
+/* project links: one pill per destination, repositories marked as such */
+.cv-content .resume-project-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 2px;
+}
+.cv-content .resume-project-links a:any-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px 0 9px;
+  color: var(--cv-ink);
+  border: 1px solid var(--cv-rule-firm);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.cv-content .resume-project-links a::before {
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  -webkit-mask-image: var(--cv-i-out);
+  mask-image: var(--cv-i-out);
+}
+.cv-content .resume-project-links a:any-link:hover {
+  color: var(--cv-paper);
+  background: var(--cv-ink);
+  border-color: var(--cv-ink);
+}
+
+/* subsystems: a ruled grid, like a spec sheet */
+.cv-content .resume-system-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  margin: 20px 0 0;
+  overflow: hidden;
+  background: var(--cv-rule);
+  border: 1px solid var(--cv-rule);
+  border-radius: 6px;
+}
+.cv-content .resume-system {
+  display: block;
+  margin: 0;
+  padding: 18px 20px 20px;
+  background: var(--cv-paper);
+  border: 0;
+}
+.cv-content .resume-system h3 {
+  font-size: 15.5px;
+}
+.cv-content .resume-system h3 a:any-link {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+}
+.cv-content .resume-system h3 a::after {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-left: 7px;
+  vertical-align: -1px;
+  background: var(--cv-accent-ink);
+  -webkit-mask: var(--cv-i-out) center / contain no-repeat;
+  mask: var(--cv-i-out) center / contain no-repeat;
+  transition: transform 0.16s ease;
+}
+.cv-content .resume-system h3 a:any-link:hover {
+  color: var(--cv-accent-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--cv-accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+.cv-content .resume-system h3 a:hover::after {
+  transform: translate(2px, -2px);
+}
+.cv-content .resume-system > header p {
+  margin: 5px 0 0;
+  color: var(--cv-faint);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.cv-content .resume-system > p {
+  margin: 10px 0 0;
+  color: var(--cv-soft);
+  font-size: 14.5px;
+  line-height: 1.58;
+}
+
+.cv-content .resume-education-row {
+  padding: 0 0 18px;
+}
+
+/* ============ the showy layer: chips, timeline, numbers, pull-request cards, the platform console ============ */
+
+/* skills as chips, one colour per group */
+.cv-content .resume-skill-group {
+  --chip: var(--cv-g1);
+  padding: 0 0 20px;
+}
+.cv-content .resume-skill-group:nth-of-type(2) { --chip: var(--cv-g2); }
+.cv-content .resume-skill-group:nth-of-type(3) { --chip: var(--cv-g3); }
+.cv-content .resume-skill-group:nth-of-type(4) { --chip: var(--cv-g4); }
+.cv-content .resume-skill-group h3 {
+  margin: 0 0 10px;
+  color: var(--cv-faint);
+  font-family: var(--cv-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+.cv-content .resume-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-content .resume-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 13px 6px 11px;
+  color: var(--cv-ink);
+  background: var(--cv-card);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: translate 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.cv-content .resume-chips li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--chip);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip) 22%, transparent);
+}
+.cv-content .resume-chips li:hover {
+  border-color: color-mix(in srgb, var(--chip) 70%, transparent);
+  box-shadow: 0 12px 24px -16px var(--chip);
+  translate: 0 -2px;
+}
+
+/* experience as a timeline; the current role keeps a live light */
+.cv-content .resume-experience .resume-entry {
+  position: relative;
+  padding: 0 0 32px 30px;
+}
+.cv-content .resume-experience .resume-entry::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: -8px;
+  left: 5px;
+  width: 2px;
+  background: linear-gradient(var(--cv-g1), var(--cv-g3));
   border-radius: 2px;
-  transition: background 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
+  opacity: 0.45;
 }
-.cv-mark:hover {
-  background: linear-gradient(transparent 0%, #fcd34d 100%);
+.cv-content .resume-experience .resume-entry:last-of-type::before {
+  bottom: 30px;
+  background: linear-gradient(var(--cv-g3), transparent);
 }
-.cv-mark.is-active {
-  background: linear-gradient(transparent 0%, #fbbf24 100%);
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 4px 10px rgba(245, 158, 11, 0.18);
-  color: #1f2937;
-  animation: cvPulse 0.6s ease-out;
+.cv-content .resume-experience .resume-entry::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  background: var(--cv-paper);
+  border: 2px solid var(--cv-g3);
+  border-radius: 50%;
 }
-@keyframes cvPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
-  100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 4px 10px rgba(245, 158, 11, 0.18); }
+.cv-content .resume-experience .resume-entry-current::after {
+  background: var(--cv-g1);
+  border-color: var(--cv-g1);
+  animation: cvPing 2.4s ease-out infinite;
+}
+.cv-content .resume-entry-current .resume-entry-meta time::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  vertical-align: 1px;
+  background: var(--cv-live);
+  border-radius: 50%;
+  animation: cvLive 2s ease-out infinite;
 }
 
-/* Side comment column */
-.cv-side {
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+/* big numbers */
+.cv-content .resume-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 34px;
+  margin: 0 0 22px;
+}
+.cv-content .resume-stats p {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: var(--cv-faint);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.cv-content .resume-stats b {
+  width: fit-content;
+  padding-bottom: 0.06em;
+  color: var(--cv-ink);
+  background: linear-gradient(100deg, var(--cv-g1), var(--cv-g2) 45%, var(--cv-g3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-family: var(--cv-serif);
+  font-size: 46px;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 400;
+  line-height: 1;
+}
+.cv-content .resume-stats .resume-stats-note {
+  align-self: center;
+  margin-left: auto;
+  padding: 5px 12px;
+  color: var(--cv-soft);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* pull requests: one card each, lit from wherever the pointer is */
+.cv-content .resume-pr-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.cv-content .resume-pr,
+.cv-content .resume-platform .resume-system {
+  --mx: 50%;
+  --my: 0%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--cv-card);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 14px;
+}
+.cv-content .resume-pr {
+  margin: 0;
+  padding: 18px 20px 20px;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.3s ease, border-color 0.2s ease, box-shadow 0.3s ease;
+}
+/* the light */
+.cv-content .resume-pr::before,
+.cv-content .resume-platform .resume-system::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(280px circle at var(--mx) var(--my), color-mix(in srgb, var(--cv-g3) 26%, transparent), transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+/* the edge */
+.cv-content .resume-pr::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  padding: 1px;
+  background: var(--cv-signal);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.cv-content .resume-pr:hover,
+.cv-content .resume-pr:focus-within {
+  border-color: transparent;
+  box-shadow: 0 26px 50px -34px var(--cv-g3);
+}
+.cv-content .resume-pr:hover::before,
+.cv-content .resume-pr:hover::after,
+.cv-content .resume-pr:focus-within::after,
+.cv-content .resume-platform .resume-system:hover::after {
+  opacity: 1;
+}
+.cv-content .resume-pr > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.cv-content .resume-pr > header p {
+  margin: 0;
+}
+.cv-content .resume-pr-repo a:any-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cv-ink);
+  font-family: var(--cv-mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.cv-content .resume-pr-repo a::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--cv-i-github) center / contain no-repeat;
+  mask: var(--cv-i-github) center / contain no-repeat;
+}
+.cv-content .resume-pr-repo a:any-link:hover {
+  color: var(--cv-accent-ink);
+}
+.cv-content .resume-pr-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--cv-faint);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.cv-content .resume-pr-state a:any-link {
+  color: var(--cv-ink);
+  font-family: var(--cv-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cv-content .resume-pr-state span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  color: #fff;
+  background: var(--cv-merged);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.cv-content .resume-pr-state span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--cv-i-merge) center / contain no-repeat;
+  mask: var(--cv-i-merge) center / contain no-repeat;
+}
+.cv-content .resume-pr h3 {
+  margin: 14px 0 0;
+  color: var(--cv-ink);
+  font-family: var(--cv-mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.cv-content .resume-pr > p {
+  margin: 8px 0 0;
+  color: var(--cv-soft);
+  font-size: 14.5px;
+  line-height: 1.58;
+}
+
+/* the platform: a dark console in both themes */
+.cv-content .resume-platform .resume-platform-entry {
+  --cv-ink: #f2f4f5;
+  --cv-soft: #c9d1d6;
+  --cv-faint: #9aa7b0;
+  --cv-paper: #121924;
+  --cv-wash: rgba(255, 255, 255, 0.06);
+  --cv-rule: rgba(255, 255, 255, 0.1);
+  --cv-rule-firm: rgba(255, 255, 255, 0.26);
+  --cv-accent: #ff8059;
+  --cv-accent-ink: #ffa184;
+  --cv-card: rgba(255, 255, 255, 0.05);
+  --cv-card-line: rgba(255, 255, 255, 0.12);
+  --cv-g1: #ff8a66;
+  --cv-g2: #ff6b9d;
+  --cv-g3: #a48bff;
+  --cv-g4: #4fd8e0;
+  --cv-g5: #ffc15e;
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  padding: 58px 28px 28px;
+  overflow: hidden;
+  color: var(--cv-soft);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 100%,
+    #121924;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  box-shadow: 0 44px 80px -52px rgba(18, 25, 36, 0.95);
+}
+/* window lights */
+.cv-content .resume-platform .resume-platform-entry::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  left: 26px;
+  width: 11px;
+  height: 11px;
+  background: #ff5f57;
+  border-radius: 50%;
+  box-shadow: 18px 0 #febc2e, 36px 0 #28c840;
+}
+/* a glow that wanders behind everything in the console */
+.cv-content .resume-platform .resume-platform-entry::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -30% -20%;
+  background:
+    radial-gradient(30% 36% at 18% 22%, rgba(255, 138, 102, 0.3), transparent 70%),
+    radial-gradient(32% 40% at 84% 30%, rgba(164, 139, 255, 0.32), transparent 70%),
+    radial-gradient(30% 36% at 52% 88%, rgba(79, 216, 224, 0.2), transparent 70%);
+  pointer-events: none;
+  animation: cvAurora 20s ease-in-out infinite alternate;
+}
+.cv-content .resume-platform .resume-entry-header h3 {
+  font-size: 19px;
+  text-wrap: balance;
+}
+.cv-content .resume-platform .resume-stats {
+  margin: 24px 0 20px;
+  padding: 18px 0;
+  border-top: 1px solid var(--cv-rule);
+  border-bottom: 1px solid var(--cv-rule);
+}
+.cv-content .resume-platform .resume-stats b {
+  font-size: 40px;
+}
+
+/* publish pipeline: a write, the outbox, the log, three consumers */
+.cv-content .resume-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 0;
+  margin: 22px 0 0;
+  padding: 18px 20px 20px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 14px;
+}
+.cv-content .resume-flow-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--cv-faint);
+  font-family: var(--cv-mono);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.cv-content .resume-flow .resume-flow-chain,
+.cv-content .resume-flow .resume-flow-fan {
+  --link: 30px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-content .resume-flow .resume-flow-chain {
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  padding: 16px;
+  align-items: flex-start;
+  gap: 18px;
 }
-@media (max-width: 980px) {
-  .cv-side { position: static; max-height: none; }
+.cv-content .resume-flow .resume-flow-fan {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  margin-left: 18px;
+  padding-left: 22px;
+}
+.cv-content .resume-flow .resume-flow-chain li,
+.cv-content .resume-flow .resume-flow-fan b,
+.cv-content .resume-flow .resume-flow-fan span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 13px;
+  color: var(--cv-ink);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  animation: cvNode 4.2s ease-in-out infinite;
+}
+.cv-content .resume-flow .resume-flow-chain li:nth-child(2) { animation-delay: 0.5s; }
+.cv-content .resume-flow .resume-flow-chain li:nth-child(3) { animation-delay: 1s; }
+.cv-content .resume-flow .resume-flow-fan b { animation-delay: 1.5s; }
+.cv-content .resume-flow .resume-flow-fan span { animation-delay: 2s; color: var(--cv-g4); }
+.cv-content .resume-flow .resume-flow-chain li span {
+  padding: 2px 7px;
+  color: var(--cv-g5);
+  background: rgba(255, 193, 94, 0.12);
+  border-radius: 6px;
+  font-family: var(--cv-mono);
+  font-size: 11.5px;
+}
+.cv-content .resume-flow .resume-flow-fan li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px var(--link);
+  margin: 0;
+}
+/* links: dashes that move the way the events do */
+.cv-content .resume-flow .resume-flow-fan span::before,
+.cv-content .resume-flow .resume-flow-fan li::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 1px);
+  width: var(--link);
+  height: 2px;
+  margin-top: -1px;
+  background: repeating-linear-gradient(90deg, var(--cv-g4) 0 6px, transparent 6px 12px);
+  animation: cvDash 0.8s linear infinite;
+}
+.cv-content .resume-flow .resume-flow-fan li {
+  position: relative;
+}
+.cv-content .resume-flow .resume-flow-fan li::before {
+  top: 19px;
+  width: 22px;
+}
+/* narrow: the chain runs down, then the bus carries on down the left of the consumers */
+.cv-content .resume-flow .resume-flow-chain li + li::before,
+.cv-content .resume-flow .resume-flow-fan::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  background: repeating-linear-gradient(180deg, var(--cv-g4) 0 6px, transparent 6px 12px);
+  animation: cvDashDown 0.8s linear infinite;
+}
+.cv-content .resume-flow .resume-flow-chain li + li::before {
+  bottom: calc(100% + 1px);
+  left: 18px;
+  height: 18px;
+}
+.cv-content .resume-flow .resume-flow-fan::after {
+  top: -14px;
+  bottom: 19px;
+  left: -1px;
+}
+
+/* subsystems and their services */
+.cv-content .resume-platform .resume-system-list {
+  display: block;
+  margin: 22px 0 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.cv-content .resume-platform .resume-system {
+  --sys: var(--cv-g1);
+  margin: 0 0 14px;
+  padding: 20px 20px 18px;
+  border-top: 2px solid var(--sys);
+  break-inside: avoid;
+}
+.cv-content .resume-platform .resume-system:nth-child(2) { --sys: var(--cv-g3); }
+.cv-content .resume-platform .resume-system:nth-child(3) { --sys: var(--cv-g4); }
+.cv-content .resume-platform .resume-system:nth-child(4) { --sys: var(--cv-g2); }
+.cv-content .resume-platform .resume-system:nth-child(5) { --sys: var(--cv-g5); }
+.cv-content .resume-platform .resume-system::after {
+  background: radial-gradient(260px circle at var(--mx) var(--my), color-mix(in srgb, var(--sys) 24%, transparent), transparent 72%);
+}
+.cv-content .resume-platform .resume-system > header p {
+  color: var(--sys);
+}
+.cv-content .resume-system .resume-services {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--cv-card-line);
+}
+.cv-content .resume-system .resume-services li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 17px;
+  color: var(--cv-faint);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.cv-content .resume-system .resume-services li::before {
+  content: "";
+  position: absolute;
+  top: 0.42em;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--sys);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--sys);
+}
+.cv-content .resume-system .resume-services b {
+  display: block;
+  color: var(--cv-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* education: two cards */
+.cv-content .resume-education .resume-education-row {
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 18px 20px;
+  background: var(--cv-card);
+  border: 1px solid var(--cv-card-line);
+  border-radius: 14px;
+}
+.cv-content .resume-education .resume-education-row > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-items: start;
+  padding-top: 0;
+  text-align: left;
+}
+
+/* things rise into place as they scroll into view, where the browser can tie motion to the scroll */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .cv-content .resume-skill-group,
+    .cv-content .resume-experience .resume-entry,
+    .cv-content .resume-stats,
+    .cv-content .resume-pr,
+    .cv-content .resume-flow,
+    .cv-content .resume-platform .resume-system,
+    .cv-content .resume-education-row {
+      animation: cvRise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+
+.cv-content .resume-headline span {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+
+@container cv-sheet (min-width: 420px) {
+  .cv-content .resume-contact {
+    grid-template-columns: repeat(2, max-content);
+  }
+}
+
+/* Wide sheet: section names move into the margin and stay in view while the section scrolls. */
+@container cv-sheet (min-width: 620px) {
+  .cv-content .resume-hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 40px;
+    align-items: end;
+  }
+  .cv-content .resume-headline span {
+    display: inline;
+    height: auto;
+    overflow: visible;
+  }
+  .cv-content .resume-hero h1,
+  .cv-content .resume-headline {
+    grid-column: 1;
+  }
+  .cv-content .resume-contact {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    grid-template-columns: max-content;
+    gap: 5px;
+    margin: 0;
+  }
+  .cv-content .resume-system-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cv-content .resume-system:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .cv-content .resume-pr-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cv-content .resume-platform .resume-system-list {
+    columns: 2;
+    column-gap: 14px;
+  }
+  .cv-content .resume-flow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .cv-content .resume-flow .resume-flow-chain {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--link);
+  }
+  .cv-content .resume-flow .resume-flow-chain li + li::before {
+    top: 50%;
+    right: calc(100% + 1px);
+    bottom: auto;
+    left: auto;
+    width: var(--link);
+    height: 2px;
+    margin-top: -1px;
+    background: repeating-linear-gradient(90deg, var(--cv-g4) 0 6px, transparent 6px 12px);
+    animation-name: cvDash;
+  }
+  /* the log fans out to its three consumers */
+  .cv-content .resume-flow .resume-flow-fan {
+    margin-left: var(--link);
+    padding-left: var(--link);
+  }
+  .cv-content .resume-flow .resume-flow-fan::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    width: var(--link);
+    height: 2px;
+    margin-top: -1px;
+    background: repeating-linear-gradient(90deg, var(--cv-g4) 0 6px, transparent 6px 12px);
+    animation: cvDash 0.8s linear infinite;
+  }
+  .cv-content .resume-flow .resume-flow-fan li::before {
+    width: var(--link);
+  }
+  .cv-content .resume-flow .resume-flow-fan::after {
+    top: 19px;
+  }
+}
+
+@container cv-sheet (min-width: 800px) {
+  .cv-content .resume-section {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    column-gap: 44px;
+    padding: 34px 0 8px;
+  }
+  .cv-content .resume-section > h2 {
+    grid-column: 1;
+    grid-row: 1 / span 24;
+    align-self: start;
+    position: sticky;
+    top: var(--cv-sticky-top);
+    margin: 0;
+    padding-bottom: 26px;
+    text-wrap: balance;
+  }
+  .cv-content .resume-section > :not(h2) {
+    grid-column: 2;
+  }
+  .cv-content .resume-skills,
+  .cv-content .resume-education {
+    grid-template-columns: 168px repeat(2, minmax(0, 1fr));
+  }
+  .cv-content .resume-skills > .resume-skill-row,
+  .cv-content .resume-skills > .resume-skill-group,
+  .cv-content .resume-education > .resume-education-row {
+    grid-column: auto;
+    padding-bottom: 26px;
+  }
+  /* the console takes the full width of the sheet, under its own heading */
+  .cv-content .resume-platform {
+    display: block;
+  }
+  .cv-content .resume-platform > h2 {
+    position: static;
+    margin: 0 0 20px;
+    padding: 0;
+  }
+  .cv-content .resume-platform .resume-platform-entry {
+    padding: 62px 34px 34px;
+  }
+  .cv-content .resume-platform .resume-system-list {
+    columns: 3;
+  }
+}
+
+/* ---- waiting for the résumé ---- */
+.cv-skeleton {
+  display: grid;
+  gap: 14px;
+}
+.cv-skeleton span {
+  display: block;
+  height: 13px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--cv-wash) 25%, var(--cv-rule) 37%, var(--cv-wash) 63%);
+  background-size: 400% 100%;
+  animation: cvShimmer 1.4s ease infinite;
+}
+.cv-skeleton span:nth-child(1) { width: min(360px, 70%); height: 52px; }
+.cv-skeleton span:nth-child(2) { width: min(480px, 88%); margin-bottom: 26px; }
+.cv-skeleton span:nth-child(3n + 3) { width: 92%; }
+.cv-skeleton span:nth-child(3n + 4) { width: 84%; }
+.cv-skeleton span:nth-child(3n + 5) { width: 61%; margin-bottom: 18px; }
+.cv-empty {
+  margin: 0;
+  color: var(--cv-faint);
+}
+
+@keyframes cvSheetIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes cvHeroIn {
+  from { opacity: 0; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes cvRise {
+  from { opacity: 0; translate: 0 34px; scale: 0.97; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes cvProgress {
+  to { scale: 1 1; }
+}
+@keyframes cvDrift {
+  from { transform: translate3d(-3%, 0, 0) rotate(-4deg) scale(1); }
+  to { transform: translate3d(3%, 4%, 0) rotate(5deg) scale(1.12); }
+}
+@keyframes cvAurora {
+  from { transform: translate3d(-4%, -2%, 0) rotate(-6deg) scale(1); }
+  to { transform: translate3d(4%, 3%, 0) rotate(7deg) scale(1.15); }
+}
+@keyframes cvFlowLine {
+  to { background-position: 200% 100%; }
+}
+@keyframes cvFlowText {
+  to { background-position: 200% 0; }
+}
+@keyframes cvPing {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--cv-g1) 60%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--cv-g1) 0%, transparent); }
+}
+@keyframes cvLive {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--cv-live) 65%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--cv-live) 0%, transparent); }
+}
+@keyframes cvNode {
+  0%, 22%, 100% { border-color: var(--cv-card-line); box-shadow: 0 0 0 0 transparent; }
+  9% { border-color: var(--cv-g4); box-shadow: 0 0 18px -4px var(--cv-g4); }
+}
+@keyframes cvDash {
+  to { background-position: 12px 0; }
+}
+@keyframes cvDashDown {
+  to { background-position: 0 12px; }
+}
+@keyframes cvShimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* ---- review: highlights in the text ---- */
+.cv-mark {
+  padding: 0 1px;
+  color: inherit;
+  background: linear-gradient(transparent 58%, var(--cv-mark) 58%);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.cv-mark:hover {
+  background: var(--cv-mark);
+}
+.cv-mark.is-active {
+  background: var(--cv-mark-on);
+  box-shadow: 0 0 0 2px var(--cv-mark-on);
+  animation: cvPulse 0.6s ease-out;
+}
+body.light-skin .cv-mark.is-active,
+body.light-skin .cv-mark.is-active strong {
+  color: #1c2528;
+}
+@keyframes cvPulse {
+  0% { box-shadow: 0 0 0 0 var(--cv-mark-on); }
+  100% { box-shadow: 0 0 0 2px var(--cv-mark-on); }
+}
+
+/* ---- review: comments beside the sheet ---- */
+.cv-side {
+  position: sticky;
+  top: var(--cv-under-header);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--cv-under-header) - 24px);
+  padding: 18px 16px 16px;
+  background: var(--cv-wash);
+  border: 1px solid var(--cv-rule);
+  border-radius: 6px;
 }
 .cv-side-head {
   margin: 0 0 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #e5e7eb;
+  padding: 0 2px 12px;
+  border-bottom: 1px solid var(--cv-rule);
 }
-.cv-side-title {
-  font-size: 1.05rem;
+.cv-page-wrap .cv-side-title {
   margin: 0 0 4px;
-  color: #0f172a;
-  font-weight: 600;
+  color: var(--cv-ink);
+  font-family: var(--cv-serif);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1.2;
 }
 .cv-side-hint {
-  font-size: 0.82rem;
-  color: #6b7280;
   margin: 0;
+  color: var(--cv-faint);
+  font-size: 13px;
+  line-height: 1.45;
 }
 .cv-side-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px 0 0;
   overflow-y: auto;
-  padding-right: 4px;
+  list-style: none;
   scrollbar-width: thin;
 }
 .cv-side-list::-webkit-scrollbar { width: 6px; }
 .cv-side-list::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--cv-rule-firm);
   border-radius: 3px;
 }
 .cv-side-empty {
-  color: #6b7280;
-  font-style: italic;
   padding: 14px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 10px;
-  background: #fff;
-  font-size: 0.88rem;
+  color: var(--cv-faint);
+  background: var(--cv-paper);
+  border: 1px dashed var(--cv-rule-firm);
+  border-radius: 6px;
+  font-size: 14px;
   text-align: center;
 }
 .cv-side-card {
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-left: 3px solid transparent;
-  border-radius: 10px;
-  padding: 12px 14px;
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease,
-    border-color 0.15s ease;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   position: relative;
+  padding: 12px 14px;
+  background: var(--cv-paper);
+  border: 1px solid var(--cv-rule);
+  border-left: 3px solid var(--cv-rule);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.16s ease;
 }
 .cv-side-card:hover {
-  border-color: #cbd5e1;
-  border-left-color: #94a3b8;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  border-color: var(--cv-rule-firm);
 }
 .cv-side-card.is-active {
-  border-color: #fbbf24;
-  border-left-color: #f59e0b;
-  background: #fffbeb;
-  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.18);
+  border-color: var(--cv-rule-firm);
+  border-left-color: var(--cv-accent);
 }
-.cv-side-card--orphan { cursor: default; opacity: 0.7; }
+.cv-side-card--orphan {
+  cursor: default;
+  opacity: 0.72;
+}
 .cv-side-card--orphan::after {
   content: "anchor lost";
   position: absolute;
   top: 8px;
   right: 10px;
-  font-size: 0.7rem;
-  color: #9ca3af;
-  font-style: italic;
+  color: var(--cv-faint);
+  font-size: 11px;
 }
 .cv-side-author {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 8px;
-  font-size: 0.9rem;
   min-width: 0;
+  margin-bottom: 8px;
+  font-size: 14px;
 }
 .cv-side-author-text {
   flex: 1;
@@ -868,156 +1992,176 @@ body.github-activity-open { overflow: hidden; }
 }
 .cv-side-author strong {
   display: block;
-  color: #0f172a;
-  line-height: 1.2;
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--cv-ink);
+  font-weight: 500;
+  line-height: 1.2;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cv-side-date { color: #6b7280; font-size: 0.74rem; margin-top: 2px; }
-.cv-side-quote {
+.cv-side-date {
+  margin-top: 2px;
+  color: var(--cv-faint);
+  font-size: 12px;
+}
+.cv-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: #fff;
+  background: #475569;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cv-page-wrap .cv-side-quote,
+.cv-page-wrap .cv-anno-quote {
+  max-height: 84px;
   margin: 8px 0;
   padding: 6px 10px;
-  border-left: 3px solid #fbbf24;
-  background: #fffbeb;
-  color: #4b5563;
-  font-style: italic;
-  font-size: 0.84rem;
-  line-height: 1.45;
-  border-radius: 0 6px 6px 0;
-  white-space: pre-wrap;
-  max-height: 80px;
   overflow: auto;
+  color: var(--cv-soft);
+  background: var(--cv-mark);
+  border: 0;
+  border-left: 2px solid var(--cv-mark-on);
+  border-radius: 0 4px 4px 0;
+  font-family: var(--cv-sans);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.cv-side-quote::before,
+.cv-side-quote::after,
+.cv-anno-quote::before,
+.cv-anno-quote::after {
+  content: none !important;
+  display: none !important;
 }
 .cv-side-body {
   margin: 0;
-  color: #1f2937;
-  font-size: 0.92rem;
+  color: var(--cv-ink);
+  font-size: 14.5px;
   line-height: 1.55;
   white-space: pre-wrap;
 }
-.cv-side-actions {
-  display: none;
-}
-.cv-side-delete {
-  flex-shrink: 0;
+.cv-page-wrap .cv-side-delete {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #dc2626;
-  cursor: pointer;
-  border-radius: 6px;
-  opacity: 1;
   padding: 0;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  color: var(--cv-faint);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
 }
 .cv-side-delete svg {
-  width: 16px !important;
-  height: 16px !important;
   display: block !important;
-  stroke: currentColor !important;
+  width: 15px !important;
+  height: 15px !important;
   fill: none !important;
+  stroke: currentColor !important;
   stroke-width: 2 !important;
   pointer-events: none;
 }
-.cv-side-delete:hover {
-  background: #dc2626;
-  color: #ffffff;
-  border-color: #dc2626;
-}
-.cv-side-delete:hover svg {
-  stroke: #ffffff !important;
+.cv-page-wrap .cv-side-delete:hover {
+  color: var(--cv-danger);
+  background: transparent;
+  border-color: var(--cv-danger);
 }
 
-/* Floating selection pill */
-.cv-add-comment-btn {
+/* ---- review: writing a comment ---- */
+.cv-page-wrap .cv-add-comment-btn {
   position: absolute;
-  transform: translate(-50%, -100%);
   z-index: 50;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 9px 14px;
+  color: var(--cv-paper);
+  background: var(--cv-ink);
+  border: 0;
   border-radius: 999px;
-  border: none;
-  background: linear-gradient(135deg, #1f2937 0%, #0f172a 100%);
-  color: #fff;
-  font: inherit;
-  font-size: 0.85rem;
+  box-shadow: var(--cv-pop-shadow) !important;
+  font-size: 13.5px;
   font-weight: 500;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.3);
-  animation: cvFadeIn 0.14s ease-out;
+  transform: translate(-50%, -100%);
+  animation: cvPillIn 0.14s ease-out;
 }
-.cv-add-comment-btn:hover {
-  background: linear-gradient(135deg, #111827 0%, #000 100%);
+.cv-page-wrap .cv-add-comment-btn:hover {
+  color: var(--cv-paper);
+  background: var(--cv-ink);
   transform: translate(-50%, calc(-100% - 2px));
 }
-.cv-add-comment-icon { color: #fbbf24; flex-shrink: 0; }
-.cv-add-comment-label { letter-spacing: 0.01em; }
+.cv-add-comment-icon {
+  flex-shrink: 0;
+  color: var(--cv-accent);
+}
 .cv-add-comment-tail {
   position: absolute;
-  bottom: -5px;
+  bottom: -4px;
   left: 50%;
-  transform: translateX(-50%) rotate(45deg);
   width: 10px;
   height: 10px;
-  background: #0f172a;
+  background: var(--cv-ink);
   border-radius: 0 0 2px 0;
+  transform: translateX(-50%) rotate(45deg);
 }
 
-/* Annotation popover */
 .cv-anno-popover {
   position: absolute;
-  transform: translateX(-50%);
   z-index: 60;
-  width: min(420px, 94vw);
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24),
-    0 4px 12px rgba(15, 23, 42, 0.06);
-  padding: 14px 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: min(420px, 94vw);
+  padding: 14px 16px 12px;
+  color: var(--cv-ink);
+  background: var(--cv-paper);
+  border: 1px solid var(--cv-rule);
+  border-radius: 10px;
+  box-shadow: var(--cv-pop-shadow);
+  font-family: var(--cv-sans);
+  transform: translateX(-50%);
   animation: cvFadeIn 0.16s ease-out;
 }
 .cv-anno-arrow {
   position: absolute;
   top: -7px;
   left: 50%;
-  transform: translateX(-50%) rotate(45deg);
   width: 12px;
   height: 12px;
-  background: #fff;
-  border-top: 1px solid #e5e7eb;
-  border-left: 1px solid #e5e7eb;
+  background: var(--cv-paper);
+  border-top: 1px solid var(--cv-rule);
+  border-left: 1px solid var(--cv-rule);
   border-radius: 2px;
+  transform: translateX(-50%) rotate(45deg);
 }
 .cv-anno-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
 .cv-anno-author {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 10px;
-  flex: 1;
   min-width: 0;
 }
 .cv-anno-avatar {
   width: 34px;
   height: 34px;
-  font-size: 0.95rem;
-  flex-shrink: 0;
+  font-size: 15px;
 }
 .cv-anno-author-text {
   flex: 1;
@@ -1025,714 +2169,700 @@ body.github-activity-open { overflow: hidden; }
   overflow: hidden;
 }
 .cv-anno-name {
-  font-weight: 600;
-  color: #0f172a;
-  font-size: 0.95rem;
-  line-height: 1.2;
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--cv-ink);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cv-anno-sub {
-  font-size: 0.76rem;
-  color: #6b7280;
   margin-top: 2px;
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--cv-faint);
+  font-size: 12px;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cv-anno-close {
-  background: transparent;
-  border: none;
-  font-size: 1.5rem;
-  line-height: 1;
-  color: #9ca3af;
-  cursor: pointer;
-  width: 28px;
-  height: 28px;
+.cv-page-wrap .cv-anno-close {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--cv-faint);
+  background: transparent;
+  border: 0;
   border-radius: 6px;
-  flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
 }
-.cv-anno-close:hover { background: #f3f4f6; color: #1f2937; }
-.cv-anno-quote::before,
-.cv-anno-quote::after,
-.cv-side-quote::before,
-.cv-side-quote::after {
-  content: none !important;
-  display: none !important;
+.cv-page-wrap .cv-anno-close:hover {
+  color: var(--cv-ink);
+  background: var(--cv-wash);
 }
-.cv-anno-quote {
-  margin: 0;
-  padding: 8px 12px;
-  border-left: 3px solid #fbbf24;
-  background: linear-gradient(90deg, #fffbeb 0%, #fff 100%);
-  color: #4b5563;
-  font-style: italic;
-  font-size: 0.85rem;
-  line-height: 1.5;
-  border-radius: 0 8px 8px 0;
-  white-space: pre-wrap;
+.cv-page-wrap .cv-anno-quote {
   max-height: 110px;
-  overflow: auto;
+  margin: 0;
 }
 .cv-anno-guest {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-@media (max-width: 480px) {
-  .cv-anno-guest { grid-template-columns: 1fr; }
-}
-.cv-anno-guest input,
-.cv-anno-input {
+.cv-anno-popover .cv-anno-guest input,
+.cv-anno-popover .cv-anno-input {
+  display: block;
   width: 100%;
+  height: auto;
   padding: 9px 12px;
-  font: inherit;
-  font-size: 0.9rem;
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
-  background: #fff;
-  color: #111827;
+  color: var(--cv-ink);
+  background: transparent;
+  border: 1px solid var(--cv-rule-firm);
+  border-radius: 6px;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  font-family: var(--cv-sans);
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.cv-anno-input { resize: vertical; min-height: 96px; line-height: 1.55; }
-.cv-anno-guest input:focus,
-.cv-anno-input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+.cv-anno-popover .cv-anno-input {
+  min-height: 96px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.cv-anno-popover .cv-anno-guest input::placeholder,
+.cv-anno-popover .cv-anno-input::placeholder {
+  color: var(--cv-faint);
+  opacity: 1;
+}
+.cv-anno-popover .cv-anno-guest input:focus,
+.cv-anno-popover .cv-anno-input:focus {
+  color: var(--cv-ink);
+  border-color: var(--cv-ink);
+  box-shadow: 0 0 0 3px rgba(255, 128, 89, 0.3);
 }
 .cv-anno-actions {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid #f1f5f9;
   margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cv-rule);
 }
 .cv-anno-hint {
   margin-right: auto;
-  font-size: 0.7rem;
-  color: #9ca3af;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.02em;
+  color: var(--cv-faint);
+  font-family: var(--cv-mono);
+  font-size: 11.5px;
+}
+.cv-page-wrap .cv-link-btn {
+  padding: 8px 12px;
+  color: var(--cv-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.cv-page-wrap .cv-link-btn:hover {
+  color: var(--cv-ink);
+  background: var(--cv-wash);
+}
+.cv-page-wrap .cv-pill-btn {
+  padding: 8px 16px;
+  color: var(--cv-paper);
+  background: var(--cv-ink);
+  border: 1px solid var(--cv-ink);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.cv-page-wrap .cv-pill-btn:hover:not(:disabled) {
+  color: #1c2528;
+  background: var(--cv-accent);
+  border-color: var(--cv-accent);
+}
+.cv-page-wrap .cv-pill-btn:disabled {
+  color: var(--cv-paper);
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @keyframes cvFadeIn {
   from { opacity: 0; transform: translate(-50%, 6px); }
-  to   { opacity: 1; transform: translate(-50%, 0); }
-}
-.cv-add-comment-btn {
-  /* override the keyframe end-state for the floating pill */
-  animation-name: cvPillIn;
+  to { opacity: 1; transform: translate(-50%, 0); }
 }
 @keyframes cvPillIn {
   from { opacity: 0; transform: translate(-50%, calc(-100% + 6px)); }
-  to   { opacity: 1; transform: translate(-50%, -100%); }
-}
-
-/***********************************************************
- * CV page — dark mode (when site uses body.dark-skin)
- ***********************************************************/
-body.dark-skin .cv-page { color: #e5e7eb; }
-body.dark-skin .cv-title { color: #f1f5f9; }
-body.dark-skin .cv-meta,
-body.dark-skin .cv-side-date,
-body.dark-skin .cv-side-hint,
-body.dark-skin .cv-profile-text { color: #94a3b8; }
-body.dark-skin .cv-header { border-bottom-color: #334155; }
-
-/* Profile pill */
-body.dark-skin .cv-profile {
-  background: #0f172a;
-  border-color: #334155;
-}
-
-/* Status banner */
-body.dark-skin .cv-status {
-  background: #1e293b;
-  border-color: #334155;
-  color: #e5e7eb;
-}
-
-/* CV content card */
-body.dark-skin .cv-content {
-  background: #0f172a;
-  border-color: #334155;
-  color: #e5e7eb;
-}
-body.dark-skin .cv-content h1,
-body.dark-skin .cv-content h2,
-body.dark-skin .cv-content h3,
-body.dark-skin .cv-content h4,
-body.dark-skin .cv-content strong { color: #f1f5f9; }
-body.dark-skin .cv-content a { color: #60a5fa; }
-
-/* Side panel */
-body.dark-skin .cv-side {
-  background: #0b1220;
-  border-color: #334155;
-}
-body.dark-skin .cv-side-title { color: #f1f5f9; }
-body.dark-skin .cv-side-card {
-  background: #0f172a;
-  border-color: #334155;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-body.dark-skin .cv-side-card:hover {
-  border-color: #475569;
-  border-left-color: #64748b;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-}
-body.dark-skin .cv-side-card.is-active {
-  background: #1f1b0f;
-  border-color: #d97706;
-  border-left-color: #f59e0b;
-}
-body.dark-skin .cv-side-author strong { color: #f1f5f9; }
-body.dark-skin .cv-side-body { color: #e5e7eb; }
-body.dark-skin .cv-side-empty { color: #94a3b8; }
-
-/* Highlighted quote inside cards/popover */
-body.dark-skin .cv-side-quote,
-body.dark-skin .cv-anno-quote {
-  background: #1f1b0f;
-  color: #fde68a;
-  border-left-color: #f59e0b;
-}
-
-/* Buttons — header & editor */
-body.dark-skin .cv-header-actions .btn,
-body.dark-skin .cv-editor-actions .btn {
-  background: #3b82f6;
-  border-color: #3b82f6;
-  color: #ffffff;
-}
-body.dark-skin .cv-header-actions .btn:hover,
-body.dark-skin .cv-editor-actions .btn:hover {
-  background: #60a5fa;
-  border-color: #60a5fa;
-}
-body.dark-skin .cv-header-actions .btn.btn-ghost,
-body.dark-skin .cv-editor-actions .btn.btn-ghost {
-  background: transparent;
-  color: #93c5fd;
-  border-color: #3b82f6;
-}
-body.dark-skin .cv-header-actions .btn.btn-ghost:hover,
-body.dark-skin .cv-editor-actions .btn.btn-ghost:hover {
-  background: rgba(59, 130, 246, 0.15);
-  color: #ffffff;
-  border-color: #60a5fa;
-}
-
-/* Sign in/out link button */
-body.dark-skin .cv-link-btn { color: #93c5fd; }
-body.dark-skin .cv-link-btn:hover { background: rgba(59, 130, 246, 0.15); }
-
-/* Export dropdown */
-body.dark-skin .cv-export-trigger {
-  border-color: #334155;
-  color: #cbd5e1;
-}
-body.dark-skin .cv-export-trigger:hover {
-  background: #1e293b;
-  border-color: #475569;
-  color: #f1f5f9;
-}
-body.dark-skin .cv-export-menu {
-  background: #1e293b;
-  border-color: #334155;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-}
-body.dark-skin .cv-export-menu li button {
-  color: #e2e8f0;
-}
-body.dark-skin .cv-export-menu li button:hover {
-  background: #334155;
-  color: #f8fafc;
-}
-
-/* Annotation popover stays bright (overlays anything) */
-body.dark-skin .cv-anno-popover {
-  background: #1e293b;
-  color: #e5e7eb;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-}
-body.dark-skin .cv-anno-arrow { border-bottom-color: #1e293b; }
-body.dark-skin .cv-anno-name { color: #f1f5f9; }
-body.dark-skin .cv-anno-sub { color: #94a3b8; }
-body.dark-skin .cv-anno-input {
-  background: #0f172a;
-  border-color: #334155;
-  color: #e5e7eb;
-}
-body.dark-skin .cv-anno-input:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
-}
-body.dark-skin .cv-anno-close { color: #94a3b8; }
-body.dark-skin .cv-anno-close:hover { background: #334155; color: #f1f5f9; }
-body.dark-skin .cv-anno-hint { color: #94a3b8; }
-
-/* Delete button */
-body.dark-skin .cv-side-delete {
-  background: rgba(220, 38, 38, 0.15);
-  border-color: rgba(220, 38, 38, 0.4);
-  color: #fca5a5;
-}
-body.dark-skin .cv-side-delete:hover {
-  background: #dc2626;
-  color: #ffffff;
-  border-color: #dc2626;
-}
-
-/* Quill editor in dark mode */
-body.dark-skin .cv-editor .ql-toolbar {
-  background: #1e293b;
-  border-color: #334155;
-}
-body.dark-skin .cv-editor .ql-toolbar .ql-stroke { stroke: #e5e7eb; }
-body.dark-skin .cv-editor .ql-toolbar .ql-fill { fill: #e5e7eb; }
-body.dark-skin .cv-editor .ql-toolbar .ql-picker-label { color: #e5e7eb; }
-body.dark-skin .cv-editor .ql-container {
-  background: #0f172a;
-  border-color: #334155;
-  color: #e5e7eb;
-}
-
-/* Dark-mode strong overrides for CV (must beat inline styles in pasted HTML) */
-body.dark-skin .cv-content,
-body.dark-skin .cv-content * {
-  color: #e5e7eb !important;
-  background-color: transparent !important;
-  border-color: #334155 !important;
-}
-body.dark-skin .cv-content h1,
-body.dark-skin .cv-content h2,
-body.dark-skin .cv-content h3,
-body.dark-skin .cv-content h4,
-body.dark-skin .cv-content h5,
-body.dark-skin .cv-content h6,
-body.dark-skin .cv-content strong,
-body.dark-skin .cv-content b {
-  color: #f1f5f9 !important;
-}
-body.dark-skin .cv-content a { color: #60a5fa !important; }
-body.dark-skin .cv-content a:hover { color: #93c5fd !important; }
-body.dark-skin .cv-content blockquote {
-  background: #1e293b !important;
-  border-left-color: #475569 !important;
-}
-body.dark-skin .cv-content code,
-body.dark-skin .cv-content pre {
-  background: #1e293b !important;
-  color: #fde68a !important;
-}
-body.dark-skin .cv-content hr { border-color: #334155 !important; }
-
-/* Re-allow our highlight marks to keep their amber */
-body.dark-skin .cv-content .cv-mark,
-body.dark-skin .cv-content .cv-mark * {
-  background-color: rgba(251, 191, 36, 0.35) !important;
-  color: #fde68a !important;
-}
-
-/* Empty side message in dark mode */
-body.dark-skin .cv-side-empty {
-  color: #94a3b8 !important;
-  background: #0f172a !important;
-  border-color: #334155 !important;
-}
-
-/* =====================================================
-   CV v2 - database-owned HTML resume
-   ===================================================== */
-.cv-page {
-  max-width: 1180px;
-  padding: 28px 0 96px;
-}
-
-.cv-toolbar {
-  margin-bottom: 30px;
-  padding: 0 0 18px;
-  align-items: center;
-}
-
-.cv-toolbar-copy {
-  display: grid;
-  gap: 5px;
-}
-
-.cv-kicker {
-  color: #0f766e;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.cv-toolbar .cv-meta {
-  font-size: 0.8rem;
-}
-
-.cv-header-actions .btn {
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-}
-
-.cv-header-actions .cv-icon-command.is-active {
-  color: #ffffff;
-  background: #243746;
-  border-color: #243746;
-}
-
-.cv-header-actions .cv-signout {
-  width: 40px;
-  padding: 0;
-}
-
-.cv-doc-grid--reading {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.cv-doc-grid--review {
-  grid-template-columns: minmax(0, 1fr) 320px;
-}
-
-.cv-doc-grid--reading .cv-content {
-  width: min(100%, 940px);
-  margin: 0 auto;
-}
-
-.cv-content {
-  padding: 52px 60px 58px;
-  color: #25323a;
-  background: #ffffff;
-  border: 1px solid #d8dee2;
-  border-radius: 4px;
-  box-shadow: 0 22px 58px rgba(29, 42, 50, 0.11);
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 0.94rem;
-  line-height: 1.52;
-  animation: resumeReveal 360ms ease-out both;
-}
-
-.cv-content .resume-hero {
-  padding-bottom: 24px;
-  border-bottom: 2px solid #173b5d;
-  text-align: center;
-}
-
-.cv-content .resume-hero h1 {
-  margin: 0;
-  color: #173b5d;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 2.72rem;
-  font-weight: 760;
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.cv-content .resume-headline {
-  margin: 10px 0 12px;
-  color: #46535c;
-  font-size: 1.06rem;
-  font-weight: 650;
-  line-height: 1.35;
-}
-
-.cv-content .resume-headline span,
-.cv-content .resume-skill-row span {
-  color: #9aa5ab;
-}
-
-.cv-content .resume-contact {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 7px 20px;
-}
-
-.cv-content .resume-contact a,
-.cv-content .resume-project-links a {
-  color: #0f6d78;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.cv-content .resume-contact a:hover,
-.cv-content .resume-project-links a:hover {
-  color: #173b5d;
-  text-decoration: underline;
-}
-
-.cv-content .resume-section {
-  margin-top: 30px;
-}
-
-.cv-content .resume-section > h2 {
-  margin: 0 0 13px;
-  padding-bottom: 7px;
-  color: #173b5d;
-  border-bottom: 1px solid #aebbc4;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 1.06rem;
-  font-weight: 760;
-  line-height: 1.2;
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-
-.cv-content .resume-section-intro {
-  max-width: 760px;
-  margin: -2px 0 20px;
-  color: #5d6971;
-}
-
-.cv-content .resume-skill-row {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 14px;
-  padding: 3px 0;
-}
-
-.cv-content .resume-skill-row strong {
-  color: #173b5d;
-}
-
-.cv-content .resume-skill-row p {
-  margin: 0;
-}
-
-.cv-content .resume-entry {
-  margin: 0;
-  padding: 0 0 22px;
-}
-
-.cv-content .resume-entry + .resume-entry {
-  padding-top: 3px;
-}
-
-.cv-content .resume-entry-header,
-.cv-content .resume-education-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.cv-content .resume-entry-header h3,
-.cv-content .resume-education-row h3,
-.cv-content .resume-system h3 {
-  margin: 0;
-  color: #1b4e78;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 1.03rem;
-  font-weight: 760;
-  line-height: 1.28;
-  letter-spacing: 0;
-}
-
-.cv-content .resume-entry-header p,
-.cv-content .resume-education-row p {
-  margin: 2px 0 0;
-  color: #3c4850;
-  font-style: italic;
-}
-
-.cv-content .resume-entry-meta,
-.cv-content .resume-education-row > div:last-child {
-  display: grid;
-  flex: 0 0 auto;
-  color: #3d4951;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.cv-content .resume-entry-meta time,
-.cv-content .resume-education-row time {
-  font-style: italic;
-}
-
-.cv-content .resume-entry ul,
-.cv-content .resume-system ul {
-  margin: 8px 0 0;
-  padding-left: 19px;
-}
-
-.cv-content .resume-entry li,
-.cv-content .resume-system li {
-  margin: 5px 0;
-  padding-left: 3px;
-}
-
-.cv-content .resume-entry li::marker,
-.cv-content .resume-system li::marker {
-  color: #1b4e78;
-}
-
-.cv-content .resume-project-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-style: normal !important;
-}
-
-.cv-content .resume-system-list {
-  margin-top: 14px;
-  border-top: 1px solid #aebbc4;
-}
-
-.cv-content .resume-system h3 a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.cv-content .resume-system h3 a:hover {
-  color: #0f6d78;
-  text-decoration: underline;
-}
-
-.cv-content .resume-system {
-  display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
-  column-gap: 30px;
-  margin: 0;
-  padding: 22px 0;
-  border-top: 1px solid #dce2e5;
-}
-
-.cv-content .resume-system:first-of-type {
-  border-top: 0;
-}
-
-.cv-content .resume-system > header {
-  grid-row: 1 / span 2;
-}
-
-.cv-content .resume-system > header p {
-  margin: 7px 0 0;
-  color: #0f766e;
-  font-size: 0.78rem;
-  font-weight: 700;
-  line-height: 1.45;
-}
-
-.cv-content .resume-system > p,
-.cv-content .resume-system > ul {
-  grid-column: 2;
-}
-
-.cv-content .resume-system > p {
-  margin: 0;
-  color: #38464f;
-}
-
-.cv-content .resume-education-row {
-  padding: 5px 0;
-}
-
-@keyframes resumeReveal {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: translate(-50%, -100%); }
+}
+@keyframes cvSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cv-content { animation: none; }
+  .cv-content,
+  .cv-content *,
+  .cv-content *::before,
+  .cv-content *::after,
+  .cv-page::before,
+  .cv-mark.is-active,
+  .cv-anno-popover,
+  .cv-page-wrap .cv-add-comment-btn {
+    animation: none !important;
+  }
+  .cv-progress {
+    display: none;
+  }
+  .cv-content .resume-pr {
+    transform: none;
+  }
 }
 
-@media (max-width: 980px) {
-  .cv-doc-grid--review { grid-template-columns: 1fr; }
-  .cv-doc-grid--review .cv-content { width: 100%; }
+/* ---- narrower windows ---- */
+@media (max-width: 1100px) {
+  .cv-doc-grid--review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cv-side {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .cv-content {
+    --cv-pad-x: 44px;
+    --cv-pad-y: 48px;
+    padding-bottom: 44px;
+  }
 }
 
 @media (max-width: 720px) {
-  .cv-page { padding-top: 18px; }
-  .cv-toolbar { align-items: flex-start; }
-  .cv-header-actions { width: 100%; }
-  .cv-header-actions .btn { flex: 1 1 auto; }
-  .cv-header-actions .cv-signout { flex: 0 0 40px; }
-  .cv-content { padding: 34px 22px 40px; font-size: 0.91rem; }
-  .cv-content .resume-hero { text-align: left; }
-  .cv-content .resume-hero h1 { font-size: 2.15rem; }
-  .cv-content .resume-contact { justify-content: flex-start; gap: 6px 15px; }
-  .cv-content .resume-skill-row { grid-template-columns: 1fr; gap: 1px; padding: 5px 0; }
+  .cv-page-wrap .section {
+    padding-top: 118px;
+  }
+  .cv-page {
+    padding-bottom: 72px;
+  }
+  .cv-toolbar {
+    margin-bottom: 16px;
+  }
+  .cv-header-actions {
+    width: 100%;
+  }
+  .cv-page-wrap .cv-header-actions .cv-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .cv-page-wrap .cv-header-actions .cv-btn--icon {
+    flex: 0 0 44px;
+  }
+  .cv-content {
+    --cv-pad-x: 22px;
+    --cv-pad-y: 30px;
+    padding-bottom: 26px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  .cv-content .resume-contact {
+    gap: 8px;
+  }
+  .cv-content .resume-contact a:any-link {
+    min-height: 40px;
+  }
+  .cv-content .resume-stats {
+    gap: 14px 26px;
+  }
+  .cv-content .resume-stats b {
+    font-size: 38px;
+  }
+  .cv-content .resume-stats .resume-stats-note {
+    margin-left: 0;
+  }
+  .cv-content .resume-platform .resume-platform-entry {
+    margin: 0 -10px;
+    padding: 54px 16px 18px;
+    border-radius: 14px;
+  }
+  .cv-content .resume-flow {
+    padding: 16px 14px;
+  }
+  .cv-content .resume-flow .resume-flow-chain,
+  .cv-content .resume-flow .resume-flow-fan {
+    --link: 16px;
+  }
+  .cv-content .resume-flow .resume-flow-fan li {
+    flex-wrap: nowrap;
+  }
+  .cv-content .resume-flow .resume-flow-chain li,
+  .cv-content .resume-flow .resume-flow-fan b,
+  .cv-content .resume-flow .resume-flow-fan span {
+    padding: 0 10px;
+    font-size: 13px;
+  }
   .cv-content .resume-entry-header,
-  .cv-content .resume-education-row { flex-direction: column; gap: 3px; }
+  .cv-content .resume-education-row {
+    flex-direction: column;
+    gap: 4px;
+  }
   .cv-content .resume-entry-meta,
-  .cv-content .resume-education-row > div:last-child { text-align: left; }
-  .cv-content .resume-system { grid-template-columns: 1fr; gap: 10px; }
-  .cv-content .resume-system > header,
-  .cv-content .resume-system > p,
-  .cv-content .resume-system > ul { grid-column: 1; grid-row: auto; }
+  .cv-content .resume-education-row > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    padding-top: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .cv-content .resume-project-links a:any-link {
+    min-height: 32px;
+  }
+  .cv-side {
+    max-height: 320px;
+  }
+  .cv-page-wrap .cv-add-comment-btn {
+    position: fixed;
+    top: auto !important;
+    bottom: 72px;
+    left: 50% !important;
+    z-index: 9999;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    animation: none;
+  }
+  .cv-page-wrap .cv-add-comment-btn:hover {
+    transform: translateX(-50%);
+  }
+  .cv-add-comment-tail {
+    display: none;
+  }
+  .cv-anno-popover {
+    position: fixed;
+    top: auto !important;
+    bottom: 0;
+    left: 0 !important;
+    z-index: 9999;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 14px 14px 0 0;
+    transform: none;
+    animation: cvSlideUp 0.2s ease-out;
+  }
+  .cv-anno-arrow {
+    display: none;
+  }
 }
 
-body.dark-skin .cv-content,
-body.dark-skin .cv-content * {
-  color: inherit !important;
-  background-color: transparent !important;
+@media (max-width: 480px) {
+  .cv-anno-guest {
+    grid-template-columns: 1fr;
+  }
 }
 
-body.dark-skin .cv-content {
-  color: #25323a !important;
-  background: #ffffff !important;
-  border-color: #57636b !important;
-}
-
-body.dark-skin .cv-content h1,
-body.dark-skin .cv-content h2,
-body.dark-skin .cv-content h3,
-body.dark-skin .cv-content strong {
-  color: #173b5d !important;
-}
-
-body.dark-skin .cv-content a {
-  color: #0f6d78 !important;
-}
-
-body.dark-skin .cv-content .resume-headline,
-body.dark-skin .cv-content .resume-entry-header p,
-body.dark-skin .cv-content .resume-entry-meta,
-body.dark-skin .cv-content .resume-entry li,
-body.dark-skin .cv-content .resume-system > p,
-body.dark-skin .cv-content .resume-system li,
-body.dark-skin .cv-content .resume-education-row p,
-body.dark-skin .cv-content .resume-education-row > div:last-child {
-  color: #3d4951 !important;
+/* ---- paper: Print gives the résumé and nothing else ---- */
+@page cv-sheet {
+  margin: 13mm 14mm;
 }
 
 @media print {
-  .cv-page-wrap .header,
+  body.cv-route {
+    page: cv-sheet;
+  }
+  body.cv-route,
+  body.cv-route .container-page {
+    background: #fff !important;
+  }
+  body.cv-route .header,
+  body.cv-route .footer,
+  body.cv-route .preloader,
+  body.cv-route .cursor,
+  body.cv-route #__chat_widget_root,
+  body.cv-route .grecaptcha-badge,
   .cv-toolbar,
+  .cv-status,
   .cv-side,
-  .footer,
-  .chat-widget,
   .cv-add-comment-btn,
   .cv-anno-popover {
     display: none !important;
   }
-
-  .cv-page,
-  .cv-doc-grid--reading .cv-content {
-    width: 100%;
+  .cv-page-wrap,
+  body.cv-route .cv-page-wrap,
+  body.light-skin .cv-page-wrap {
+    --cv-ink: #111;
+    --cv-soft: #2b2b2b;
+    --cv-faint: #555;
+    --cv-paper: #fff;
+    --cv-wash: #fff;
+    --cv-rule: #cfcfcf;
+    --cv-rule-firm: #9a9a9a;
+    --cv-accent: #9a9a9a;
+    --cv-accent-ink: #333;
+    --cv-g1: #666;
+    --cv-g2: #666;
+    --cv-g3: #666;
+    --cv-g4: #777;
+    --cv-g5: #666;
+    --cv-card: transparent;
+    --cv-card-line: #bdbdbd;
+    --cv-merged: #555;
+  }
+  .cv-page::before,
+  .cv-progress,
+  .cv-content .resume-hero::before,
+  .cv-content .resume-hero::after,
+  .cv-content .resume-entry-current .resume-entry-meta time::before,
+  .cv-content .resume-pr::before,
+  .cv-content .resume-pr::after,
+  .cv-content .resume-platform .resume-platform-entry::before,
+  .cv-content .resume-platform .resume-platform-entry::after,
+  .cv-content .resume-platform .resume-system::after {
+    display: none !important;
+  }
+  .cv-content,
+  .cv-content *,
+  .cv-content *::before,
+  .cv-content *::after {
+    animation: none !important;
+  }
+  .cv-page-wrap .section,
+  .cv-page-wrap .container,
+  .cv-page {
     max-width: none;
     margin: 0;
     padding: 0;
   }
-
+  .cv-doc-grid {
+    display: block;
+  }
   .cv-content {
+    padding: 0;
     border: 0;
+    border-radius: 0;
     box-shadow: none;
+    font-size: 10pt;
+    line-height: 1.42;
     animation: none;
+    /* The contact icons and the grid's rules are drawn as backgrounds; print them. */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* The layout is fixed here instead of following the sheet's width, which differs by printer. */
+  .cv-content .resume-hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24pt;
+    align-items: end;
+    padding-bottom: 12pt;
+  }
+  .cv-content .resume-hero h1,
+  .cv-content .resume-headline {
+    grid-column: 1;
+  }
+  .cv-content .resume-contact {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    grid-template-columns: max-content;
+    gap: 2pt;
+    margin: 0;
+  }
+  .cv-content .resume-hero {
+    background: none;
+    border-bottom: 1.5pt solid var(--cv-ink);
+  }
+  .cv-content .resume-hero h1,
+  .cv-content .resume-stats b {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .cv-content .resume-hero h1 {
+    font-size: 30pt;
+  }
+  .cv-content .resume-contact a:any-link {
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  .cv-content .resume-headline {
+    margin-top: 6pt;
+    font-size: 11pt;
+  }
+  .cv-content .resume-contact a:any-link {
+    min-height: 0;
+    font-size: 9.5pt;
+  }
+  .cv-content .resume-section {
+    display: grid;
+    grid-template-columns: 1.45in minmax(0, 1fr);
+    column-gap: 0.22in;
+    padding: 11pt 0 2pt;
+  }
+  .cv-content .resume-section > h2 {
+    grid-column: 1;
+    grid-row: 1 / span 24;
+    align-self: start;
+    position: static;
+    margin: 0;
+    padding: 0;
+    font-size: 13pt;
+  }
+  .cv-content .resume-section > :not(h2) {
+    grid-column: 2;
+  }
+  .cv-content .resume-skills {
+    grid-template-columns: 1.45in repeat(2, minmax(0, 1fr));
+  }
+  .cv-content .resume-skills > .resume-skill-row,
+  .cv-content .resume-skills > .resume-skill-group {
+    grid-column: auto;
+    padding-bottom: 8pt;
+  }
+  .cv-content .resume-skill-group h3 {
+    margin-bottom: 4pt;
+    font-size: 9pt;
+  }
+  .cv-content .resume-chips {
+    gap: 3pt;
+  }
+  .cv-content .resume-chips li {
+    padding: 1.5pt 6pt 1.5pt 5pt;
+    font-size: 9pt;
+  }
+  .cv-content .resume-experience .resume-entry {
+    padding-left: 16pt;
+  }
+  .cv-content .resume-stats {
+    gap: 6pt 18pt;
+    margin-bottom: 8pt;
+    break-inside: avoid;
+  }
+  .cv-content .resume-stats p {
+    font-size: 8.5pt;
+  }
+  .cv-content .resume-stats b,
+  .cv-content .resume-platform .resume-stats b {
+    font-size: 20pt;
+  }
+  .cv-content .resume-pr-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6pt;
+  }
+  .cv-content .resume-pr {
+    padding: 7pt 9pt 8pt;
+    border-radius: 6pt;
+    transform: none;
+    break-inside: avoid;
+  }
+  .cv-content .resume-pr-repo a:any-link,
+  .cv-content .resume-pr-state a:any-link,
+  .cv-content .resume-pr h3 {
+    font-size: 8.5pt;
+  }
+  .cv-content .resume-pr-state,
+  .cv-content .resume-pr-state span {
+    font-size: 8pt;
+  }
+  .cv-content .resume-pr h3 {
+    margin-top: 5pt;
+  }
+  .cv-content .resume-pr > p {
+    margin-top: 3pt;
+    font-size: 9pt;
+    line-height: 1.4;
+  }
+  /* the console prints as a plain bordered block */
+  .cv-content .resume-platform .resume-platform-entry {
+    --cv-ink: #111;
+    --cv-soft: #2b2b2b;
+    --cv-faint: #555;
+    --cv-paper: #fff;
+    --cv-rule: #cfcfcf;
+    --cv-rule-firm: #9a9a9a;
+    --cv-accent: #9a9a9a;
+    --cv-accent-ink: #333;
+    --cv-card: transparent;
+    --cv-card-line: #bdbdbd;
+    --cv-g1: #666;
+    --cv-g2: #666;
+    --cv-g3: #666;
+    --cv-g4: #777;
+    --cv-g5: #666;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cv-content .resume-platform .resume-stats {
+    margin: 8pt 0;
+    padding: 6pt 0;
+  }
+  .cv-content .resume-flow {
+    margin-top: 8pt;
+    padding: 7pt 9pt 9pt;
+    background: none;
+    border-radius: 6pt;
+    break-inside: avoid;
+  }
+  .cv-content .resume-flow .resume-flow-chain,
+  .cv-content .resume-flow .resume-flow-fan {
+    --link: 14pt;
+  }
+  .cv-content .resume-flow .resume-flow-fan li {
+    flex-wrap: nowrap;
+  }
+  .cv-content .resume-flow .resume-flow-chain li,
+  .cv-content .resume-flow .resume-flow-fan b,
+  .cv-content .resume-flow .resume-flow-fan span {
+    min-height: 20pt;
+    padding: 0 6pt;
+    background: none;
+    font-size: 8.5pt;
+  }
+  .cv-content .resume-flow .resume-flow-chain li span {
+    background: none;
+    font-size: 8pt;
+  }
+  .cv-content .resume-flow .resume-flow-fan li::before {
+    top: 10pt;
+  }
+  .cv-content .resume-flow .resume-flow-fan::after {
+    top: 10pt;
+    bottom: 10pt;
+  }
+  .cv-content .resume-platform .resume-system-list {
+    columns: 2;
+    column-gap: 6pt;
+    margin-top: 8pt;
+  }
+  .cv-content .resume-platform .resume-system {
+    margin-bottom: 6pt;
+    padding: 7pt 9pt 8pt;
+    border-top-width: 1.5pt;
+    border-radius: 6pt;
+  }
+  .cv-content .resume-system .resume-services {
+    gap: 3pt;
+    margin-top: 5pt;
+    padding-top: 5pt;
+  }
+  .cv-content .resume-system .resume-services li,
+  .cv-content .resume-system .resume-services b {
+    font-size: 8.5pt;
+  }
+  .cv-content .resume-system .resume-services li::before {
+    box-shadow: none;
+  }
+  .cv-content .resume-education .resume-education-row {
+    flex-direction: row;
+    margin: 0;
+    padding: 0 0 6pt;
+    background: none;
+    border: 0;
+  }
+  .cv-content .resume-education .resume-education-row > div:last-child {
+    display: grid;
+    justify-items: end;
+    text-align: right;
+  }
+  .cv-content .resume-skill-row strong {
+    font-size: 9.5pt;
+  }
+  .cv-content .resume-skill-row p {
+    font-size: 10pt;
+    line-height: 1.42;
+  }
+  .cv-content .resume-entry {
+    padding-bottom: 10pt;
+  }
+  .cv-content .resume-entry-header,
+  .cv-content .resume-education-row,
+  .cv-content .resume-system {
+    break-inside: avoid;
+  }
+  .cv-content .resume-entry-header {
+    flex-direction: row;
+    break-after: avoid;
+  }
+  .cv-content .resume-education-row {
+    flex-direction: row;
+  }
+  .cv-content .resume-entry-meta,
+  .cv-content .resume-education-row > div:last-child {
+    display: grid;
+    padding-top: 2pt;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .cv-content .resume-entry-header h3,
+  .cv-content .resume-education-row h3 {
+    font-size: 11.5pt;
+  }
+  .cv-content .resume-system h3 {
+    font-size: 10.5pt;
+  }
+  .cv-content .resume-entry-header p,
+  .cv-content .resume-education-row p {
+    font-size: 10pt;
+  }
+  .cv-content .resume-entry-meta,
+  .cv-content .resume-education-row > div:last-child {
+    font-size: 9.5pt;
+  }
+  .cv-content .resume-entry ul,
+  .cv-content .resume-system ul {
+    margin-top: 5pt;
+  }
+  .cv-content .resume-entry li,
+  .cv-content .resume-system li {
+    margin-bottom: 3pt;
+    break-inside: avoid;
+  }
+  .cv-content .resume-project-links {
+    gap: 3pt 10pt;
+    margin-top: 4pt;
+  }
+  .cv-content .resume-project-links a:any-link {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    font-size: 9.5pt;
+    text-decoration: underline;
+  }
+  .cv-content .resume-project-links a::before,
+  .cv-content .resume-system h3 a::after {
+    display: none;
+  }
+  .cv-content .resume-system-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 8pt;
+  }
+  .cv-content .resume-system {
+    padding: 7pt 9pt 8pt;
+  }
+  .cv-content .resume-system > header p {
+    font-size: 8.5pt;
+  }
+  .cv-content .resume-system > p {
+    margin-top: 4pt;
+    font-size: 9.5pt;
+    line-height: 1.4;
+  }
+  .cv-content .resume-education-row {
+    padding-bottom: 6pt;
+  }
+  .cv-mark,
+  .cv-mark.is-active {
+    background: none;
+    box-shadow: none;
   }
 }
 
