@@ -62,11 +62,14 @@ function countUp(el) {
   const target = Number(match[1].replace(/,/g, ""));
   if (!Number.isFinite(target) || target <= 0) return;
   const grouped = match[1].includes(",");
-  const started = performance.now();
   const duration = 1100;
+  // The clock starts on the first frame, and progress never goes below zero:
+  // a frame's timestamp can be earlier than the moment the count was asked for.
+  let started = null;
   const frame = (now) => {
     if (!el.isConnected) return;
-    const t = Math.min(1, (now - started) / duration);
+    if (started === null) started = now;
+    const t = Math.min(1, Math.max(0, (now - started) / duration));
     const value = Math.round(target * (1 - Math.pow(1 - t, 3)));
     el.textContent = (grouped ? value.toLocaleString("en-US") : String(value)) + match[2];
     if (t < 1) requestAnimationFrame(frame);
