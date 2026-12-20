@@ -24,11 +24,20 @@ try {
       if (e.type()==="error" && /hydrat|did not match|server-rendered/i.test(e.text())) errors.push(e.text());
     });
     page.setDefaultTimeout(12000);
-    let fail = false;
+    let fail = false, videoReads = 0, failVideos = false;
     await page.route("**/*", route=>{
       const url=new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       const range=url.searchParams.get("window");
+      if (url.pathname==="/api/analytics/visits/videos") {
+        videoReads++;
+        if (failVideos) return route.fulfill({status:503});
+        const items = range === "90d" ? [] : Array.from({length:10},(_,i)=>({
+          id: "video-"+i, title: "Video "+i, plays: 10+i, watchSeconds: 600-i*10, completions: 6,
+        }));
+        return route.fulfill({json:{window:range, minBucketCount:5, items,
+          totals:items.length ? {plays:145,watchSeconds:5550,completions:60} : {}}});
+      }
       if (url.pathname==="/api/analytics/visits/summary") {
         return fail ? route.fulfill({status:503}) : route.fulfill({json:summary(range)});
       }
@@ -51,11 +60,19 @@ try {
     await launcher.waitFor();
     await checkLauncher();
     const dashboard=page.getByRole("region",{name:"Visitor analytics",exact:true});
+    const clicks=dashboard.locator("dt").filter({hasText:"Clicks"}).locator("..").locator("dd");
+    const videos=dashboard.getByRole("region",{name:"Video analytics",exact:true});
+    const ranking=videos.getByRole("list",{name:"Top videos"});
+    const limit=videos.getByRole("combobox");
     const country=dashboard.getByRole("region",{name:"Top countries"});
     const plot=dashboard.getByRole("slider");
     await dashboard.getByText("7 areas").waitFor();
     assert.doesNotMatch(await dashboard.innerText(), /50[- ]mile/i);
-    await dashboard.locator("dd").last().getByText("30",{exact:true}).waitFor();
+    await clicks.getByText("30",{exact:true}).waitFor();
+    await ranking.waitFor();
+    assert.equal(await ranking.getByRole("link").count(),5);
+    assert.equal(await ranking.getByRole("link").first().getAttribute("href"),"/videos?video=video-9&t=0&play=1");
+    assert.equal(await videos.getByText("41.4%").count(),1);
     await button("Expand globe").waitFor();
     await page.waitForTimeout(1200);
     assert.deepEqual(errors, []);
@@ -82,23 +99,41 @@ try {
     assert.equal(await plot.getAttribute("aria-valuenow"),"1");
     await button("Line chart").click();
     assert.equal(await plot.locator("polyline").count(),1);
+    const beforeSorting = videoReads;
+    await videos.getByRole("button",{name:"Watch time"}).click();
+    assert.match(await ranking.getByRole("link").first().innerText(), /Video 0/);
+    for (const k of [10,3]) {
+      await limit.selectOption(String(k));
+      assert.equal(await ranking.getByRole("link").count(),k);
+    }
+    assert.equal(videoReads,beforeSorting,"sorting and K changes are local");
     await button("Switch to dark mode").click();
+    failVideos=true;
     await button("All time").click();
-    await dashboard.locator("dd").last().getByText("170",{exact:true}).waitFor();
+    await clicks.getByText("170",{exact:true}).waitFor();
+    await videos.getByRole("alert").waitFor();
+    assert.equal(await ranking.count(),0);
+    failVideos=false;
+    await videos.getByRole("button",{name:"Retry"}).click();
+    await ranking.waitFor();
+    assert.equal(await ranking.getByRole("link").count(),3);
     assert.equal(await plot.getAttribute("aria-valuemax"),"169");
     if (process.env.ANALYTICS_SNAPSHOTS) {
       await page.waitForTimeout(850);
       await page.screenshot({path:"/tmp/globe-dark-"+width+".png",fullPage:true});
     }
     await button("90 days").click();
-    await dashboard.locator("dd").last().getByText("90",{exact:true}).waitFor();
+    await clicks.getByText("90",{exact:true}).waitFor();
+    await videos.getByText("Not enough plays to report.").waitFor();
+    assert.equal(await ranking.count(),0);
     fail=true;
     await button("7 days").click();
     await dashboard.getByRole("alert").waitFor();
     assert.equal(await dashboard.locator("dd").first().textContent(), "\u2014", "no stale number or invented zero");
     fail=false;
     await button("Retry").click();
-    await dashboard.locator("dd").last().getByText("7",{exact:true}).waitFor();
+    await clicks.getByText("7",{exact:true}).waitFor();
+    await ranking.waitFor();
     assert.equal(await dashboard.getByRole("alert").count(),0);
     await launcher.click();
     await button("Minimize chat").click();

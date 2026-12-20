@@ -40,6 +40,7 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: "not_found" });
   }
   const markers = subPath === "visits/markers" || subPath === "visits/markers/area";
+  const videos = subPath === "visits/videos";
   if (!/^visits\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(subPath)) {
     return res.status(404).json({ error: "not_found" });
   }
@@ -49,6 +50,7 @@ export default async function handler(req, res) {
   for (const [k, v] of Object.entries(req.query)) {
     if (k === "path") continue;
     if (markers && k !== "window" && k !== "days") continue;
+    if (videos && k !== "window") continue;
     if (Array.isArray(v)) v.forEach((vv) => search.append(k, vv));
     else if (v != null) search.append(k, String(v));
   }
@@ -65,6 +67,7 @@ export default async function handler(req, res) {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
+    if (videos && !upstreamRes.ok) throw new Error("Video statistics unavailable");
     if (markers) {
       if (!upstreamRes.ok) throw new Error("markers unavailable");
       const areas = visitorAreas(await upstreamRes.json());
@@ -103,6 +106,10 @@ export default async function handler(req, res) {
     }
     return res.send(answer.body);
   } catch (err) {
+    if (videos) {
+      res.setHeader("cache-control", "no-store");
+      return res.status(503).json({ error: "video_statistics_unavailable" });
+    }
     if (err.answer) {
       res.status(err.answer.status);
       res.setHeader("content-type", err.answer.type);

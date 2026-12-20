@@ -9,6 +9,7 @@ import {
 import Layout from "../src/layout/Layout";
 import SeoHead, { absoluteUrl } from "../src/components/SeoHead";
 import { loadWorld } from "../src/lib/globePins.mjs";
+import VideoAnalytics from "../src/components/VideoAnalytics";
 import styles from "../src/components/VisitorAnalytics.module.css";
 
 const LiveGlobe = dynamic(() => import("../src/components/LiveGlobe"), { ssr: false });
@@ -102,7 +103,7 @@ export default function AnalyticsPage({ initialSummary }) {
   const fallback = loading ? "Loading\u2026" : summary ? "No page views in this period." : "Data unavailable.";
   return (
     <Layout>
-      <SeoHead title="Visitor Analytics" description="Visitor traffic, page views, locations and device breakdown for yuqi.site."
+      <SeoHead title="Visitor Analytics" description="Visitor traffic, page views, locations, devices and video playback on yuqi.site."
         url={absoluteUrl("/analytics")} noindex />
       <section className={styles.dashboard} aria-label="Visitor analytics">
         <div className={styles.inner}>
@@ -153,6 +154,7 @@ export default function AnalyticsPage({ initialSummary }) {
             <Traffic key={"trend-" + range} series={summary?.timeSeries || []} fallback={fallback} />
             <Devices rows={summary?.topDevices || []} total={total} fallback={fallback} />
           </div>
+          <VideoAnalytics range={range} />
           <div className={styles.credit}>
             <a href="https://github.com/YuqiGuo105/portfolio-analytics-platform" target="_blank" rel="noopener noreferrer">
               Analytics platform <ArrowUpRight size={15} />

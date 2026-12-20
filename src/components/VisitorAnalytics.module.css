@@ -44,7 +44,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .heading { margin: 12px 0 26px; }
-.heading h1, .sectionHead h2 {
+.heading h1, .sectionHead h2, .videoHeading h2 {
   color: var(--text); margin: 0; font: inherit; line-height: 1.15; font-weight: 650;
   font-size: 19px; letter-spacing: 0; text-transform: none; text-align: left;
 }
@@ -144,6 +144,64 @@
   padding: 7px 10px; border-radius: 5px; transform: translateX(-50%); white-space: nowrap;
 }
 .tip b { margin-left: 8px; color: inherit; }
+.videoSection { border-top: 1px solid var(--line); margin-top: 36px; padding-top: 26px; scroll-margin-top: 112px; }
+.videoSection[aria-busy="true"] { min-height: 458px; }
+.videoHeading, .rankHead, .videoSummary dl > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.videoHeading a, .videoSummary dt {
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--sub); letter-spacing: 0;
+}
+.videoHeading a { font-size: 13px; color: var(--accent); text-decoration: none; min-height: 36px; }
+.videoHeading a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.videoSection .split { margin-top: 14px; }
+.videoSection .notice { margin-top: 12px; }
+.ranking { min-width: 0; }
+.rankHead { border-bottom: 1px solid var(--line); }
+.sort { display: flex; gap: 18px; }
+.inner .sort button, .inner .topLimit select {
+  margin: 0; padding: 0; height: 42px; min-height: 0; width: auto; color: var(--sub);
+  font: inherit; font-size: 14px; font-weight: 540; line-height: 1.2; letter-spacing: 0;
+  text-transform: none; border: 0; border-radius: 0; background: none; box-shadow: none;
+}
+.inner .sort button::before, .inner .sort button::after { display: none; }
+.inner .sort button:hover, .inner .sort button[aria-pressed="true"] { color: var(--accent); }
+.inner .sort button[aria-pressed="true"] { border-bottom: 2px solid var(--accent); padding-top: 2px; }
+.topLimit { position: relative; display: flex; align-items: center; height: 42px; }
+.inner .topLimit select {
+  cursor: pointer; appearance: none; padding: 0 24px 0 9px; color: var(--text); background-color: var(--control);
+  border-radius: 5px; height: 34px; font-family: inherit; margin: 0;
+}
+.topLimit svg { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); pointer-events: none; }
+.videoRows, .videoRows li { list-style: none; margin: 0; padding: 0; }
+.videoRows li a {
+  display: grid; grid-template-columns: 21px 74px minmax(0,1fr) 72px; gap: 13px; align-items: center;
+  min-height: 66px; padding: 10px 0; color: var(--text); font: inherit; text-decoration: none;
+  letter-spacing: 0; border-bottom: 1px solid var(--line);
+}
+.videoRows li a:hover { color: var(--accent); background: var(--control); }
+.videoSection :is(a,button,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rank { font-size: 13px; color: var(--sub); text-align: center; }
+.videoCover { display: grid; place-items: center; position: relative; aspect-ratio: 16/9;
+  background: var(--highlight); color: var(--accent); border-radius: 5px; overflow: hidden; }
+.videoCover img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.videoCover svg { position: relative; }
+.videoCover img + svg { color: white; background: #101716bd; width: 22px; height: 22px; border-radius: 50%; padding: 5px; }
+.videoTitle { min-width: 0; font-weight: 520; overflow-wrap: anywhere; line-height: 1.35; }
+.videoTitle span { display: block; height: 4px; background: var(--control); border-radius: 3px; margin-top: 8px; }
+.videoTitle i { display: block; height: 100%; border-radius: inherit; background: var(--plot); }
+.videoRows strong { text-align: right; font-weight: 600; color: var(--text); }
+.videoSummary h3 { font: inherit; font-weight: 550; color: var(--sub); letter-spacing: 0; text-transform: none;
+  line-height: 42px; border-bottom: 1px solid var(--line); margin: 0; }
+.videoSummary dl { margin: 0; }
+.videoSummary dl > div { border-bottom: 1px solid var(--line); min-height: 61px; }
+.videoSummary dt { gap: 10px; color: var(--text); }
+.videoSummary dt svg { color: var(--accent); }
+.videoSummary dl > div:nth-child(2) svg { color: var(--blue); }
+.videoSummary dl > div:nth-child(3) svg { color: var(--plum); }
+.videoSummary dl > div:nth-child(4) svg { color: var(--orange); }
+.videoSummary dd { margin: 0; text-align: right; font-size: 19px; font-weight: 600; }
+.videoSummary p { color: var(--sub); font: inherit; font-size: 13px; margin: 15px 0 0; }
 .credit { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 30px; justify-content: flex-end; }
 @media (max-width: 1050px) {
   .dashboard { padding: 126px 26px 112px; --world-height: 388px; }
@@ -152,7 +210,8 @@
   .heading h1 { font-size: 36px; }
   .row { font-size: 13px; gap: 6px; grid-template-columns: minmax(0,1fr) 48px 48px; }
   .row > span:first-child { gap: 6px; }
-  .sectionHead h2 { font-size: 17px; }
+  .sectionHead h2, .videoHeading h2 { font-size: 17px; }
+  .videoRows li a { grid-template-columns: 16px 60px minmax(0,1fr) 65px; gap: 8px; font-size: 13px; }
 }
 @media (max-width: 850px) {
   .dashboard { padding-inline: 20px; --world-height: 370px; }
@@ -175,6 +234,18 @@
   .chart { padding-left: 42px; padding-right: 16px; font-size: 11px; }
   .code { display: block; }
   .world { height: 408px; }
+  .videoSection { margin-top: 26px; padding-top: 17px; }
+  .videoSection .split { margin-top: 10px; gap: 12px; }
+  .videoSection[aria-busy="true"] { min-height: 600px; }
+  .videoSummary { grid-row: 1; }
+  .videoSummary h3 { font-size: 13px; line-height: 26px; }
+  .videoSummary dl { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 12px 0; }
+  .videoSummary dl > div { display: grid; min-height: 0; border: 0; gap: 2px; }
+  .videoSummary dt { font-size: 13px; gap: 6px; color: var(--sub); }
+  .videoSummary dd { font-size: 19px; text-align: left; }
+  .videoSummary p { font-size: 12px; margin-top: 0; }
+  .videoRows a { scroll-margin-block: 105px; }
+  .videoSummary .empty { padding: 0; }
 }
 @media (max-width: 530px) {
   .metrics { grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 18px; }
@@ -189,6 +260,8 @@
   .code { display: none; }
   .heading h1 { font-size: 30px; }
   .inner .ranges button { font-size: 12px; }
+  .videoRows li a { grid-template-columns: 14px 48px minmax(0,1fr) 56px; gap: 6px; }
+  .videoHeading a { font-size: 12px; gap: 3px; }
 }
 @media (max-width: 390px) {
   :global(body):has(.dashboard) :global(.header .header-btns) { gap: 17px; }
