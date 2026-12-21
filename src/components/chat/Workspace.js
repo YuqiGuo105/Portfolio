@@ -7,6 +7,7 @@ import WorkspaceFrame, {IconButton} from "./WorkspaceFrame"
 import WorkspaceProject, {names} from "./WorkspaceProject"
 import {createWorkspace} from "../../lib/workspace/runtime.mjs"
 import {liveEnabled} from "../../lib/workspace/livePlan.mjs"
+import {browserDiagnostics} from "../../lib/browserDiagnostics"
 import {isGuidedTour,workspaceTasks} from "./workspaceTasks.mjs"
 import s from "./Workspace.module.css"
 
@@ -210,11 +211,25 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
     if(!visible)return
     const node=dialog.current
     if(!node?.isConnected)return
-    const native=typeof node.showModal==="function"
     const previousFocus=document.activeElement
-    if(native){
-      if(!node.open)node.showModal()
-    }else{
+    let native=false
+    if(!node.open&&typeof node.showModal==="function"){
+      try{
+        node.showModal()
+        native=node.open
+      }catch(error){
+        browserDiagnostics?.report("workspace-render",error,node.dataset.workspace)
+      }
+    }
+    // Some webviews expose showModal but throw when it is called.
+    const background=[]
+    if(!native){
+      for(const el of document.querySelectorAll("#__next, #__chat_widget_root")){
+        if(el.contains(node)||el.hasAttribute("inert"))continue
+        el.setAttribute("inert","")
+        background.push(el)
+      }
+      node.dataset.fallback=""
       node.setAttribute("open","")
       node.querySelector("button")?.focus()
     }
@@ -242,9 +257,11 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
       viewport?.removeEventListener("resize",fit)
       viewport?.removeEventListener("scroll",fit)
       style.overflow=old
-      if(native)node.close()
+      if(native&&typeof node.close==="function")node.close()
       else{
         node.removeAttribute("open")
+        delete node.dataset.fallback
+        for(const el of background)el.removeAttribute("inert")
         previousFocus?.focus?.()
       }
     }
@@ -352,7 +369,7 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
   return createPortal(<dialog ref={dialog} className={s.workspace} aria-label="Mr Pot Workspace" aria-modal="true"
     data-workspace={createOnOpen&&!project?"new-task":"workspace"}
     onCancel={e=>{e.preventDefault();back()}} onKeyDown={e=>{
-      if(e.key==="Escape"&&!e.currentTarget.showModal){e.preventDefault();back()}
+      if(e.key==="Escape"&&e.currentTarget.hasAttribute("data-fallback")){e.preventDefault();back()}
     }}>
     <header className={s.head} inert={confirm?"":undefined}>
       <button className={s.brand} aria-label="Back to chat" title="Back to chat" onClick={close}>

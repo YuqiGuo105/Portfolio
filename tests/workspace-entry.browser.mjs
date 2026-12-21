@@ -28,6 +28,12 @@ try {
       Object.defineProperty(crypto, 'randomUUID', {value:undefined})
       HTMLDialogElement.prototype.showModal = undefined
     })
+    else await page.evaluate(() => {
+      window.restoreModal = HTMLDialogElement.prototype.showModal
+      HTMLDialogElement.prototype.showModal = function () {
+        throw new TypeError('showModal failed')
+      }
+    })
     const panel = page.locator('dialog[open]')
     const input = panel.getByRole('textbox',{name:'Task description'})
     const reader = page.frameLocator('iframe[title="Portfolio reader"]')
@@ -39,6 +45,7 @@ try {
       if (mobile) await entry.tap()
       else await entry.click()
       await reader.getByRole('heading',{name:'Yuqi Guo'}).waitFor()
+      assert.equal(await panel.evaluate(el => el.hasAttribute('data-fallback')), mobile || i === 0)
       if (!i) {
         assert.equal(initialFrames,1,'New task should mount the reader only once')
         await input.fill('Unsent draft')
@@ -53,11 +60,19 @@ try {
         await reader.locator('.story').first().waitFor()
       }
       assert.equal(await input.inputValue(),'Unsent draft')
-      await panel.getByRole('button',{name:'Close workspace'}).click()
+      if (i === 0) await page.keyboard.press('Escape')
+      else await panel.getByRole('button',{name:'Close workspace'}).click()
       await panel.waitFor({state:'hidden'})
+      if (!mobile && !i) await page.evaluate(() => {
+        HTMLDialogElement.prototype.showModal = window.restoreModal
+        delete window.restoreModal
+      })
+      assert.equal(await page.locator('#__next[inert], #__chat_widget_root[inert]').count(),0)
     }
     assert.deepEqual(errors,[])
-    assert.deepEqual(reports.map(row => [row.kind,row.scope,row.reason]),[['exception','new-task','scrollTop']])
+    const expected = [['exception','new-task','scrollTop']]
+    if (!mobile) expected.unshift(['workspace-render','new-task','showModal'])
+    assert.deepEqual(reports.map(row => [row.kind,row.scope,row.reason]),expected)
     assert.doesNotMatch(JSON.stringify(reports),/Unsent draft/)
     await page.close()
     console.log(mobile ? 'Mobile compatibility' : 'Desktop', 'New task opens, navigates and preserves drafts')
