@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { readLibrary } from '../src/lib/media/videoLibrary.mjs';
 import {
   keepPublishedPage, loadMediaCatalog, mediaRevalidate,
   MEDIA_RETRY_SECONDS, REBUILD_READ_TIMEOUTS_MS, REQUEST_READ_TIMEOUTS_MS,
@@ -29,6 +30,36 @@ function client(...results) {
   return db;
 }
 const quiet = { warn() {} };
+
+test('the video library retries transient reads once and still requires publication checks', async () => {
+  const counts = {};
+  const visibleProject = { ...demo, presentation: { ...demo.presentation,
+    qualities: [{ height: 144, src: 'media/talknest/144.mp4' }] } };
+  let projectStatus = 200;
+  const db = { from(table) {
+    counts[table] = (counts[table] || 0) + 1;
+    let published = false;
+    return {
+      select() { return this; }, order() { return this; }, limit() { return this; },
+      eq(key, value) { published = key === 'publication_status' && value === 'PUBLISHED'; return this; },
+      async abortSignal() {
+        if (counts[table] === 1) return { status: 503, error: { message: 'temporary' } };
+        if (table === 'media_demo_catalog') return { data: [intro, visibleProject] };
+        if (table === 'Blogs') return { data: [] };
+        if (projectStatus !== 200) return { status: projectStatus, error: { message: 'unavailable' } };
+        return { data: published ? [{ id: '0a1b2c3d' }] : [] };
+      },
+    };
+  } };
+  assert.deepEqual((await readLibrary(db, env)).map(v => v.id), ['talknest']);
+  assert.deepEqual(counts, { media_demo_catalog: 2, Projects: 2, Blogs: 2 });
+  projectStatus = 403;
+  await assert.rejects(readLibrary(db, env), /Publication lookup/);
+  assert.equal(counts.Projects, 3);
+  projectStatus = 503;
+  await assert.rejects(readLibrary(db, env), /Publication lookup/);
+  assert.equal(counts.Projects, 5);
+});
 
 test('a read that fails once is tried again and the page keeps its button and videos', async () => {
   const db = client({ data: null, error: { message: 'AbortError: This operation was aborted' }, status: 0 }, { data: [demo, intro], status: 200 });

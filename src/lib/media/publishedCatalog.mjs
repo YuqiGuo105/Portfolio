@@ -76,7 +76,7 @@ export const MEDIA_RETRY_SECONDS = 15;
 // No answer (timeout, network) or a busy database can succeed on the next try; other errors cannot.
 const temporaryFailure = status => !status || status === 408 || status === 429 || status >= 500;
 
-async function readCatalogRows(client, timeoutMs) {
+async function readOnce(query, timeoutMs) {
   const controller = new AbortController();
   // Settle at the deadline even if the client ignores the abort.
   const deadline = new Promise(resolve => controller.signal.addEventListener('abort',
@@ -84,7 +84,7 @@ async function readCatalogRows(client, timeoutMs) {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const { data, error, status } = await Promise.race([
-      client.from('media_demo_catalog').select(catalogColumns).order('placement_key').limit(50).abortSignal(controller.signal),
+      query().abortSignal(controller.signal),
       deadline,
     ]);
     if (!error && Array.isArray(data)) return { rows: data };
@@ -93,17 +93,24 @@ async function readCatalogRows(client, timeoutMs) {
   finally { clearTimeout(timeout); }
 }
 
+// Each attempt needs a fresh query and abort signal, including publication checks.
+export async function readMediaRows(query, timeouts = REQUEST_READ_TIMEOUTS_MS) {
+  let result;
+  for (const timeoutMs of timeouts) {
+    result = await readOnce(query, timeoutMs);
+    if (result.rows || !result.temporary) break;
+  }
+  return result;
+}
+
 // A failed lookup is recoverable, not evidence that the videos were removed: the result is marked
 // `degraded` so a caller can tell "could not read" from "there are none" (see keepPublishedPage).
 export async function loadMediaCatalog(client, env = process.env, { timeouts = REBUILD_READ_TIMEOUTS_MS, warn = console.warn } = {}) {
   const local = localDemos(env);
   if (local.length) return { demos: local, intro: localIntro(env), introStatus: 'ready' };
   if (!client || !env.NEXT_PUBLIC_MEDIA_BASE_URL) return { demos: [], ...unavailableIntro() };
-  let read;
-  for (const timeoutMs of timeouts) {
-    read = await readCatalogRows(client, timeoutMs);
-    if (read.rows || !read.temporary) break;
-  }
+  const read = await readMediaRows(() =>
+    client.from('media_demo_catalog').select(catalogColumns).order('placement_key').limit(50), timeouts);
   if (!read.rows) {
     warn(`[media] catalog could not be read (${read.temporary ? 'temporary, retried' : 'not retried'}): ${read.reason}`);
     return { demos: [], ...unavailableIntro(), ...(read.temporary ? { degraded: true } : {}) };

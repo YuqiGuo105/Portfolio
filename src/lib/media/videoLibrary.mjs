@@ -1,5 +1,5 @@
 import { publicServerClient } from '../publicContent.mjs';
-import { loadMediaCatalog } from './publishedCatalog.mjs';
+import { loadMediaCatalog, readMediaRows, REQUEST_READ_TIMEOUTS_MS } from './publishedCatalog.mjs';
 import { videoMatches, watchPath, videoTime } from './videoSearch.mjs';
 
 const millis = value => Math.round(value * 1000);
@@ -47,11 +47,12 @@ export function indexDemo(demo, cues) {
 }
 
 async function visible(client, table) {
-  let query = client.from(table).select('id');
-  if (table === 'Projects') query = query.eq('publication_status', 'PUBLISHED');
-  const { data, error } = await query.abortSignal(AbortSignal.timeout(2400));
-  if (error || !Array.isArray(data)) throw new Error('Publication lookup unavailable');
-  return new Set(data.map(item => String(item.id)));
+  const { rows } = await readMediaRows(() => {
+    const query = client.from(table).select('id');
+    return table === 'Projects' ? query.eq('publication_status', 'PUBLISHED') : query;
+  });
+  if (!rows) throw new Error('Publication lookup unavailable');
+  return new Set(rows.map(item => String(item.id)));
 }
 export function visibleDemo(demo, projects, blogs) {
   if (!/^[a-z0-9-]{1,80}$/.test(demo.id) || !demo.qualities.length) return false;
@@ -60,11 +61,10 @@ export function visibleDemo(demo, projects, blogs) {
   return (kind === 'project' ? projects : blogs).has(id)
     && demo.href === '/' + (kind === 'project' ? 'work' : 'blog') + '-single/' + id;
 }
-async function readLibrary() {
-  const client = publicServerClient();
-  if (!client || !process.env.NEXT_PUBLIC_MEDIA_BASE_URL) throw new Error('No media configuration');
+export async function readLibrary(client = publicServerClient(), env = process.env) {
+  if (!client || !env.NEXT_PUBLIC_MEDIA_BASE_URL) throw new Error('No media configuration');
   const [media, projects, blogs] = await Promise.all([
-    loadMediaCatalog(client, process.env, { timeouts: [2400] }), visible(client, 'Projects'), visible(client, 'Blogs'),
+    loadMediaCatalog(client, env, { timeouts: REQUEST_READ_TIMEOUTS_MS }), visible(client, 'Projects'), visible(client, 'Blogs'),
   ]);
   if (media.introStatus === 'unavailable') throw new Error('Media unavailable');
   const demos = [media.intro, ...media.demos].filter(d => d && visibleDemo(d, projects, blogs));
