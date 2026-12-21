@@ -37,6 +37,8 @@ export default function WorkspaceFrame({task,send,visit,onLocation,onTask,naviga
   const tour=!!task?.doc?.guided
   const presenting=visible&&run&&task.doc.key!=="videos"
   const expected=destination(task,task?.index)
+  // New task already starts at home. Don't replace the iframe while its first document loads.
+  const handledVisit=useRef(visit?.path===expected?visit:null)
   const agent=task?.log.find(e=>e.kind==="open"&&e.index===task.index)?.agent
   const [nav,setNav]=useState(()=>({
     pages:[{path:destination(task,task?.index),top:0}],cursor:0,revision:0,
@@ -55,7 +57,7 @@ export default function WorkspaceFrame({task,send,visit,onLocation,onTask,naviga
     video.play().then(()=>setBlocked(null),()=>setBlocked(nav.revision))
   }
   const move=useCallback((target,delta=0)=>{
-    const top=frame.current?.contentDocument?.documentElement.scrollTop||0
+    const top=frame.current?.contentDocument?.documentElement?.scrollTop||0
     setNav(prev=>{
       const currentPage=prev.pages[prev.cursor]
       const page={...currentPage,top:target==="/"&&currentPage.path==="/"?0:top}
@@ -70,7 +72,10 @@ export default function WorkspaceFrame({task,send,visit,onLocation,onTask,naviga
     })
   },[])
   useEffect(()=>{onLocation?.(path)},[path,onLocation])
-  useEffect(()=>{if(visit)move(visit.path)},[visit,move])
+  useEffect(()=>{
+    if(visit&&visit!==handledVisit.current)move(visit.path)
+    handledVisit.current=visit
+  },[visit,move])
   useEffect(()=>{
     if(run&&expected!==path)move(expected)
   },[run,expected,path,move])
@@ -162,9 +167,10 @@ export default function WorkspaceFrame({task,send,visit,onLocation,onTask,naviga
   },[guiding,presenting,nextPath,src,nav.revision,task?.index,task?.retries,step,playRequested,tour])
   const observer=useRef(null)
   useEffect(()=>()=>observer.current?.disconnect(),[])
-  function loaded(){
+  function loaded(event){
+    if(event.currentTarget!==frame.current)return
     const doc=frame.current?.contentDocument
-    if(doc?.URL!=="about:srcdoc")return
+    if(doc?.URL!=="about:srcdoc"||!doc.body||!doc.defaultView)return
     setLoadedRevision(nav.revision)
     const video=doc.querySelector("video")
     if(showing.current&&introRequested.current&&path==="/intro"&&video){

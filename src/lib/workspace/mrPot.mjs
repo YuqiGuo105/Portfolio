@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid'
 import { workspaceTasks } from '../../components/chat/workspaceTasks.mjs'
 import { postSSE } from '../chatStream.mjs'
 import { chatFailure, chatRequestError } from '../chatErrors.mjs'
@@ -29,7 +30,7 @@ export async function askMrPot(question,signal,progress,deviceId,request=fetch,o
     const relay=planning&&previewRelay
     const body=relay?question:{
       question:planning?plannerPrompt(question.goal,question.previous):question,
-      sessionId:crypto.randomUUID(),mode:'FAST',scopeMode:'OWNER_ONLY',
+      sessionId:uuid(),mode:'FAST',scopeMode:'OWNER_ONLY',
     }
     await postSSE(relay?'/api/workspace/plan':endpoint,body,{
       deviceId:relay?null:deviceId,signal,timeoutMs:planning?36000:30000,

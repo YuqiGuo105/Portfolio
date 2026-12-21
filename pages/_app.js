@@ -9,6 +9,7 @@ import ShareHost from "../src/components/share/ShareHost";
 import dynamic from "next/dynamic";
 import BrowserActionHost from "../src/components/BrowserActionHost";
 import { startPageBehaviorTracking } from "../src/lib/behaviorAnalytics";
+import { browserDiagnostics } from "../src/lib/browserDiagnostics";
 import { isPrivateAnalyticsPage } from "../src/lib/analyticsPagePolicy.mjs";
 import { employerUrl } from "../src/lib/currentRole.mjs";
 import { hasChatWidget, isHomePageRoute } from "../src/lib/chatPagePolicy.mjs";
@@ -112,13 +113,18 @@ function profileJsonLd(role) {
   return [{ ...page, mainEntity: { ...page.mainEntity, ...(role.title ? { jobTitle: role.title } : {}), worksFor } }, ...rest];
 }
 
-function MyApp({ Component, pageProps }) {
+function MyApp({ Component, pageProps, err }) {
   const router = useRouter();
   const cleanupTracking = useRef(null);
   const isHomePage = isHomePageRoute(router.pathname);
   const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
   const loadRecaptcha = recaptchaSiteKey && !isPrivateAnalyticsPage(router.asPath);
 
+  useEffect(() => browserDiagnostics.listen(), []);
+  // Next catches render failures before they can reach window.onerror.
+  useEffect(() => {
+    if (err) browserDiagnostics.report("render", err);
+  }, [err]);
   useEffect(() => startHomeScrollReturn(Router), []);
 
   // One tracker owns page views and throttled scroll-depth checkpoints.

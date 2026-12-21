@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, GitBranch, RefreshCw, Search, Server, Workflow } from "lucide-react";
 import AdminLayout from "../../src/components/admin/AdminLayout";
+import { useAdminSession } from "../../src/components/admin/AdminSessionContext";
 import { DataState, PageHeader, adminStyles as ui } from "../../src/components/admin/AdminUI";
 import { supabase } from "../../src/supabase/supabaseClient";
 import styles from "../../src/components/admin/OperationsTimeline.module.css";
@@ -82,6 +83,7 @@ export default function OperationsTimelinePage() {
           <Metric icon={GitBranch} label="Retries" value={projectionUnavailable ? "—" : (summary.retries ?? 0)} unavailable={projectionUnavailable} />
         </section>
 
+        <BrowserErrors />
         <section className={ui.panel}>
           <form className={styles.queryBar} onSubmit={submit}>
             <div className={ui.searchWrap}>
@@ -124,6 +126,68 @@ export default function OperationsTimelinePage() {
       </div>
     </AdminLayout>
   );
+}
+
+function BrowserErrors() {
+  const session = useAdminSession();
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  if (session?.role !== "ADMIN") return null;
+
+  async function refresh() {
+    if (loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) throw new Error();
+      const response = await fetch("/api/admin/browser-errors", { headers: { Authorization: "Bearer " + token } });
+      if (!response.ok) throw new Error();
+      setEvents((await response.json()).events);
+    } catch {
+      setError("Browser history unavailable. Check the Vercel runtime logs for [browser-error].");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const needle = filter.trim().toLowerCase().replace(/[-_]/g, " ");
+  const matches = events.filter(row => Object.values(row).join(" ").toLowerCase().replace(/[-_]/g, " ").includes(needle));
+  return <details className={ui.panel} onToggle={e => {
+    if (e.target === e.currentTarget && e.currentTarget.open) refresh();
+  }}>
+    <summary className={styles.browserSummary}>Browser errors</summary>
+    <div className={styles.queryBar}>
+      <input className={ui.input} type="search" aria-label="Filter browser errors" placeholder="Filter by New task, browser, error or release"
+        value={filter} onChange={e => setFilter(e.target.value)} />
+      <button className={ui.buttonSecondary} type="button" onClick={refresh} disabled={loading}>
+        <RefreshCw size={15} /> Refresh
+      </button>
+    </div>
+    <DataState loading={loading} error={error} onRetry={refresh}>
+      <div className={styles.browserList}>
+        <div className={styles.eventMeta}>{matches.length} matching reports in the last 7 days (latest 200)</div>
+        {matches.map((row, i) => (
+          <article className={styles.eventBody} key={row.at + ":" + i}>
+            <div className={styles.eventTopline}>
+              <strong>{humanize(row.scope)} / {humanize(row.kind)}</strong>
+              <time>{formatTime(row.at)}</time>
+            </div>
+            <div className={styles.eventMeta}>
+              <strong className={styles.danger}>{row.name}: {row.reason}</strong>
+              <span>{row.page}</span><span>{row.browser} ({row.device})</span><code>{row.release}</code>
+            </div>
+            {row.frames.length > 0 && <details className={styles.eventDetails}>
+              <summary>Code locations</summary><pre>{row.frames.join("\n")}</pre>
+            </details>}
+          </article>
+        ))}
+      </div>
+    </DataState>
+  </details>;
 }
 
 function Metric({ icon: Icon, label, value, danger = false, unavailable = false }) {

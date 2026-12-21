@@ -209,7 +209,15 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
   useEffect(()=>{
     if(!visible)return
     const node=dialog.current
-    node.showModal()
+    if(!node?.isConnected)return
+    const native=typeof node.showModal==="function"
+    const previousFocus=document.activeElement
+    if(native){
+      if(!node.open)node.showModal()
+    }else{
+      node.setAttribute("open","")
+      node.querySelector("button")?.focus()
+    }
     const style=document.body.style
     const old=style.overflow
     style.overflow="hidden"
@@ -222,16 +230,23 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
       node.style.top=viewport.offsetTop+"px"
     }
     fit()
-    screen.addEventListener("change",layout)
+    if(screen.addEventListener)screen.addEventListener("change",layout)
+    else screen.addListener(layout)
     viewport?.addEventListener("resize",fit)
     viewport?.addEventListener("scroll",fit)
     layout()
     boot()
     return ()=>{
-      screen.removeEventListener("change",layout)
+      if(screen.removeEventListener)screen.removeEventListener("change",layout)
+      else screen.removeListener(layout)
       viewport?.removeEventListener("resize",fit)
       viewport?.removeEventListener("scroll",fit)
-      node.close();style.overflow=old
+      style.overflow=old
+      if(native)node.close()
+      else{
+        node.removeAttribute("open")
+        previousFocus?.focus?.()
+      }
     }
   },[boot,visible])
   useEffect(()=>{
@@ -334,7 +349,11 @@ export default function Workspace({onClose,onTaskStatus,visible,createOnOpen=fal
       onClick={()=>setVisit({path})}>{label}</button>)}
   </nav>
   const projectTitle=projects.get(projectId)?.at(-1)?.title
-  return createPortal(<dialog ref={dialog} className={s.workspace} aria-label="Mr Pot Workspace" onCancel={e=>{e.preventDefault();back()}}>
+  return createPortal(<dialog ref={dialog} className={s.workspace} aria-label="Mr Pot Workspace" aria-modal="true"
+    data-workspace={createOnOpen&&!project?"new-task":"workspace"}
+    onCancel={e=>{e.preventDefault();back()}} onKeyDown={e=>{
+      if(e.key==="Escape"&&!e.currentTarget.showModal){e.preventDefault();back()}
+    }}>
     <header className={s.head} inert={confirm?"":undefined}>
       <button className={s.brand} aria-label="Back to chat" title="Back to chat" onClick={close}>
         <MrPotAvatar size="medium" state={active?"working":"idle"}/><strong>Mr Pot</strong>

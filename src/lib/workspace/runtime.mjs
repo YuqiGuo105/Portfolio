@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid'
 import { research, openStop } from './agents.mjs'
 import { liveEnabled, publicGoal, readPlan } from './livePlan.mjs'
 import { planTools } from './planner.mjs'
@@ -13,7 +14,7 @@ const phaseLabels=['Plan task','Find evidence','Read sources','Verify results','
 // No server-side session store. The browser holds a bounded history and
 // report ID, separate from chat identity and visitor analytics.
 function newSession(){
-  return {history:[],current:null,created:Date.now(),reportId:crypto.randomUUID().replaceAll('-','').slice(0,20)}
+  return {history:[],current:null,created:Date.now(),reportId:uuid().replace(/-/g,'').slice(0,20)}
 }
 
 export function sessionReport(s) {
@@ -264,7 +265,7 @@ export function createWorkspace(getChat,{pace=1600,now=Date.now}={}){
     if(count>=limits.publicDaily)throw Error('Daily task limit reached.')
     count++
     try{sessionStorage.setItem('mr-pot-workspace-usage',JSON.stringify({day,count}))}catch{ /* Memory only. */ }
-    const id=crypto.randomUUID()
+    const id=uuid()
     // Dedicated shortcuts and playback keep their own deterministic controls.
     const plan=live&&!workspaceTasks.some(item=>item.prompt===goal.trim())&&!isGuidedTour(goal)&&!requestsPlayback(goal)
     const t={id,projectId:projectId??id,goal:goal.trim(),live:plan,localOnly:liveEnabled&&!live,mode:'public',status:'running',start:now(),activity:now(),

@@ -1,8 +1,9 @@
 "use client"
 
 import { createPortal } from "react-dom"
-import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react"
+import { Component, useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react"
 import { trackWidget } from '../lib/widgetTelemetry'
+import { browserDiagnostics } from "../lib/browserDiagnostics"
 import { Minus, ArrowUp, ArrowUpRight, LocateFixed, Loader2, ChevronDown, Check, Zap, Brain, Square, PanelsTopLeft } from "lucide-react"
 import { supabase } from "../supabase/supabaseClient" // <-- adjust if your path differs
 import { useRouter } from "next/router"
@@ -35,8 +36,30 @@ import dynamic from "next/dynamic"
 const VideoPicks = dynamic(() => import("./chat/VideoPicks"), { ssr: false })
 const LiveVoiceCall = dynamic(() => import("./LiveVoiceCall"), { ssr: false })
 const AgentWorkspace = process.env.NEXT_PUBLIC_DISABLE_WORKSPACE !== "1"
-  ? dynamic(() => import("./chat/Workspace"), { ssr: false }) : null
+  ? dynamic(() => import("./chat/Workspace"), {
+      ssr: false,
+      loading: WorkspaceLoading,
+    }) : null
 const WorkspaceIntro = AgentWorkspace ? dynamic(() => import("./chat/WorkspaceIntro"), { ssr: false }) : null
+
+function WorkspaceLoading({ error, retry }) {
+  useEffect(() => {
+    if (error) browserDiagnostics.report("workspace-load", error)
+  }, [error])
+  return error ? (
+    <div role="alert" className="cw-notice">
+      Workspace failed to load. <button type="button" className="cw-guide-btn" onClick={retry}>Retry</button>
+    </div>
+  ) : null
+}
+
+// Keep a failed workspace render or mount from taking down the page and chat.
+class WorkspaceBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error) { this.props.onFailure(error) }
+  render() { return this.state.failed ? null : this.props.children }
+}
 /* ============================================================
    ChatWidget — POST SSE for /api/rag/answer/stream
    + Attachments (2 max, progress bar, chips in msg)
@@ -2466,6 +2489,7 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
         if (!fileDragDepthRef.current) setFileDragActive(false)
       }}
       onDrop={handleFileDrop}
+      data-opening-workspace={workspaceOpen==="create"?"new-task":workspaceOpen===true?"workspace":undefined}
       style={{
         ...(desktopResizable
           ? {
@@ -2605,10 +2629,17 @@ function ChatWindow({ onMinimize, onDragStart, routerPathname, guideQuestion }) 
         </div>
       </header>
 
-      {AgentWorkspace && workspaceOpen && <AgentWorkspace visible={workspaceOpen!=="background"} createOnOpen={workspaceOpen==="create"}
-        computerEntry={typeof workspaceOpen==="object"?workspaceOpen:undefined}
-        deviceId={chatDeviceId} holdsPlace={holdsPlace}
-        onTaskStatus={setTaskStatus} onClose={()=>setWorkspaceOpen("background")} />}
+      {AgentWorkspace && workspaceOpen && <WorkspaceBoundary onFailure={error=>{
+        browserDiagnostics.report("workspace-render", error, workspaceOpen==="create"?"new-task":"workspace")
+        setWorkspaceOpen(false)
+        setTaskStatus(null)
+        setErrorToast("Workspace couldn't open. Please try again.")
+      }}>
+        <AgentWorkspace visible={workspaceOpen!=="background"} createOnOpen={workspaceOpen==="create"}
+          computerEntry={typeof workspaceOpen==="object"?workspaceOpen:undefined}
+          deviceId={chatDeviceId} holdsPlace={holdsPlace}
+          onTaskStatus={setTaskStatus} onClose={()=>setWorkspaceOpen("background")} />
+      </WorkspaceBoundary>}
       {liveVoiceOpen && <LiveVoiceCall audioActivation={liveVoiceAudioRef.current} onClose={() => setLiveVoiceOpen(false)} />}
 
       {/* ✅ only this area scrolls */}
