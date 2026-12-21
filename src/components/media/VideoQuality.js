@@ -32,7 +32,7 @@ export default function VideoQuality({ quality, title }) {
     </button>
     {open && <div id={id} role="menu" aria-label="Video quality" className={styles.menu} onKeyDown={navigate}>
       <div className={styles.heading}>Quality</div>
-      {['auto', ...quality.options.map(option => option.height)].map(value => <button key={value} type="button"
+      {['auto', ...quality.options.map(option => option.height).sort((a, b) => b - a)].map(value => <button key={value} type="button"
         role="menuitemradio" aria-checked={quality.quality === value} onClick={() => choose(value)}>
         <span>{value === 'auto' ? 'Auto' : `${value}p`}{value === 'auto' && <small>{quality.resolved}p now</small>}</span>
         {quality.quality === value && <Check size={18} aria-hidden="true" />}

@@ -15,6 +15,11 @@ export default {
       "height": 360,
       "src": "/demos/platform-walkthrough-360.mp4",
       "bytes": 422153
+    },
+    {
+      "height": 144,
+      "src": "/demos/platform-walkthrough-144.mp4",
+      "bytes": 91641
     }
   ],
   "open-source": [
@@ -32,6 +37,11 @@ export default {
       "height": 360,
       "src": "/demos/open-source-360.mp4",
       "bytes": 160618
+    },
+    {
+      "height": 144,
+      "src": "/demos/open-source-144.mp4",
+      "bytes": 40887
     }
   ],
   "content-intelligence": [
@@ -49,6 +59,11 @@ export default {
       "height": 360,
       "src": "/demos/content-intelligence-360.mp4",
       "bytes": 188990
+    },
+    {
+      "height": 144,
+      "src": "/demos/content-intelligence-144.mp4",
+      "bytes": 66762
     }
   ],
   "talknest": [
@@ -66,6 +81,11 @@ export default {
       "height": 360,
       "src": "/demos/talknest-360.mp4",
       "bytes": 109848
+    },
+    {
+      "height": 144,
+      "src": "/demos/talknest-144.mp4",
+      "bytes": 33066
     }
   ],
   "notifications": [
@@ -83,6 +103,11 @@ export default {
       "height": 360,
       "src": "/demos/notifications-360.mp4",
       "bytes": 35118
+    },
+    {
+      "height": 144,
+      "src": "/demos/notifications-144.mp4",
+      "bytes": 15575
     }
   ],
   "yuqi-intro": [
@@ -100,6 +125,11 @@ export default {
       "height": 360,
       "src": "/demos/yuqi-intro-360.mp4",
       "bytes": 784316
+    },
+    {
+      "height": 144,
+      "src": "/demos/yuqi-intro-144.mp4",
+      "bytes": 223348
     }
   ]
 };

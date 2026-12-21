@@ -1,4 +1,4 @@
-import { playbackSnapshot, restorePlayback } from './rendition.mjs';
+import { playbackSnapshot, restorePlayback, verySlowConnection } from './rendition.mjs';
 import { clearPlaybackStats, notePlaybackStats } from './playbackStats.mjs';
 
 const NATIVE_HLS = 'application/vnd.apple.mpegurl';
@@ -16,8 +16,8 @@ export function createMediaPlayer(video, { loadHls = () => import('hls.js'), onS
   let nativeSnapshot;
   const startNative = () => {
     native = true;
-    onLevels(nativeLevels.map((level, index) => ({ index, height: level.height })));
     video.src = video.dataset.hls;
+    onLevels(nativeLevels.map((level, index) => ({ index, height: level.height })));
     play();
   };
   const play = () => {
@@ -64,7 +64,13 @@ export function createMediaPlayer(video, { loadHls = () => import('hls.js'), onS
         hls.on(Hls.Events.MEDIA_ATTACHED, () => { if (!disposed && hls) hls.loadSource(video.dataset.hls); });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (disposed || !hls) return;
-          onLevels(hls.levels.map((level, index) => ({ index, height: Math.min(level.width, level.height) })));
+          const levels = hls.levels.map((level, index) => ({ index, height: Math.min(level.width, level.height) }));
+          // Keep the old startup quality on normal connections without locking Auto.
+          const standard = levels.find(level => level.height === 360);
+          if (standard && levels.some(level => level.height === 144) && !verySlowConnection(globalThis.navigator?.connection)) {
+            hls.startLevel = standard.index;
+          }
+          onLevels(levels);
           onState('ready');
           play();
         });
@@ -102,6 +108,11 @@ export function createMediaPlayer(video, { loadHls = () => import('hls.js'), onS
       } else if (native) {
         const src = index === -1 ? video.dataset.hls : nativeLevels[index]?.src;
         if (!src || video.src === src) return;
+        // A quality picked before Play has no previous playback state to restore.
+        if (video.readyState === 0 && !nativeSnapshot) {
+          video.src = src;
+          return;
+        }
         nativeSnapshot = playbackSnapshot(video, nativeSnapshot);
         video.removeEventListener('loadedmetadata', restoreNative);
         restoreNative = () => {

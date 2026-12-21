@@ -1,7 +1,12 @@
+export function verySlowConnection({ effectiveType, downlink } = {}) {
+  return /(^|-)2g$/.test(effectiveType) || (downlink > 0 && downlink < 0.5);
+}
+
 export function automaticQuality(options, { width = 1280, pixelRatio = 1, saveData = false, effectiveType = '', downlink = 0 } = {}) {
   const heights = [...new Set(options.map(option => option.height))].sort((a, b) => a - b);
   let ceiling = 720;
-  if (saveData || /(^|-)2g$/.test(effectiveType) || (downlink > 0 && downlink < 1.5)) ceiling = 360;
+  if (verySlowConnection({ effectiveType, downlink })) ceiling = 144;
+  else if (saveData || (downlink > 0 && downlink < 1.5)) ceiling = 360;
   else if (effectiveType === '3g' || (downlink > 0 && downlink < 3)) ceiling = 480;
   const allowed = heights.filter(height => height <= ceiling);
   const target = Math.min(ceiling, Math.max(360, width * 9 / 16 * Math.min(1.5, pixelRatio)));

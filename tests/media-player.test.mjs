@@ -62,6 +62,35 @@ test('navigation during a lazy import creates no orphan player or state update',
   assert.deepEqual(states, ['loading']);
 });
 
+test('144p is selectable without forcing all adaptive streams to start at 144p', async () => {
+  class LowDataHls extends Hls {
+    levels = [{ width: 256, height: 144, bitrate: 224000 }, ...this.levels];
+  }
+  const player = createMediaPlayer(new Video(), { loadHls: async () => ({ default: LowDataHls }) });
+  await player.start();
+  const hls = Hls.instances.at(-1);
+  assert.equal(hls.startLevel, 1);
+  assert.equal(hls.currentLevel, undefined);
+  player.setQuality(0);
+  assert.equal(hls.currentLevel, 0);
+  player.setQuality(-1);
+  assert.equal(hls.currentLevel, -1);
+  player.dispose();
+});
+
+test('native HLS respects a 144p choice made before the first play', async () => {
+  const video = new Video();
+  video.canPlayType = () => 'probably';
+  video.readyState = 0;
+  const src = 'https://media.example/144p/index.m3u8';
+  const player = createMediaPlayer(video, { preferNative: true, nativeLevels: [{ height: 144, src }],
+    onLevels: levels => player.setQuality(levels[0].index) });
+  await player.start();
+  assert.equal(video.src, src);
+  assert.equal(video.plays, 1);
+  player.dispose();
+});
+
 test('fatal errors retry once, then show retry rather than silently losing audio', async () => {
   const states = [];
   const player = createMediaPlayer(new Video(), { loadHls: async () => ({ default: Hls }), onState: state => states.push(state) });

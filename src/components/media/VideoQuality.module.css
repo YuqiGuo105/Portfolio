@@ -10,4 +10,4 @@
 .menu small { margin-left: 7px; font-size: 12px; font-weight: 400; color: #c5cbd4; }
 .menu button { height: 44px; letter-spacing: 0; }
 :global(body.light-skin) .control button, :global(body.dark-skin) .control button { color: #fff; }
-@media (max-width: 480px) { .menu { width: 200px; max-height: 260px; right: -44px; bottom: 8px; } }
+@media (max-width: 480px) { .menu { width: 200px; max-height: min(280px, 75vh); right: -44px; bottom: 8px; } }

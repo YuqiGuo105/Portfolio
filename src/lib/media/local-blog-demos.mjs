@@ -46,6 +46,11 @@ export default [
         "height": 360,
         "src": "/demos/blog-github-operations-360.mp4",
         "bytes": 80339
+      },
+      {
+        "height": 144,
+        "src": "/demos/blog-github-operations-144.mp4",
+        "bytes": 36189
       }
     ]
   },
@@ -95,6 +100,11 @@ export default [
         "height": 360,
         "src": "/demos/blog-docker-kubernetes-360.mp4",
         "bytes": 111509
+      },
+      {
+        "height": 144,
+        "src": "/demos/blog-docker-kubernetes-144.mp4",
+        "bytes": 47904
       }
     ]
   },
@@ -144,6 +154,11 @@ export default [
         "height": 360,
         "src": "/demos/blog-e2e-testing-360.mp4",
         "bytes": 91302
+      },
+      {
+        "height": 144,
+        "src": "/demos/blog-e2e-testing-144.mp4",
+        "bytes": 41144
       }
     ]
   }

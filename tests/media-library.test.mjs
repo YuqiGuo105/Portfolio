@@ -27,9 +27,11 @@ test('size warnings compare actual source and placement', () => {
 });
 test('published catalog only exposes safe media paths and PR links', () => {
   const row = { manifest: {}, presentation: { id: 'yuqi-intro', seconds: 60, src: 'media/a/v1/intro.mp4', poster: 'media/a/v1/poster.webp',
+    qualities: [{ height: 144, src: 'media/a/v1/intro-144.mp4' }, { height: 144, src: 'media/../bad.mp4' }],
     chapters: [{ seconds: 0, title: 'Start', href: 'javascript:alert(1)' }] } };
   const demo = publishedDemo(row, 'https://storage.googleapis.com/public');
   assert.equal(demo.src, 'https://storage.googleapis.com/public/media/a/v1/intro.mp4');
+  assert.deepEqual(demo.qualities, [{ height: 144, src: 'https://storage.googleapis.com/public/media/a/v1/intro-144.mp4', bytes: 0 }]);
   assert.equal(demo.chapters[0].href, undefined);
   row.presentation.src = 'media/a/../original.mp4';
   assert.equal(publishedDemo(row, 'https://storage.googleapis.com/public'), null);
@@ -52,6 +54,9 @@ test('asset-backed introduction resolves only processed full HLS, poster and lev
   assert.equal(demo.hls, 'https://media.example/media/video/v1/master.m3u8');
   assert.equal(demo.src, demo.hls);
   assert.deepEqual(demo.qualities.map(q => q.height), [360, 720]);
+  const withLow = publishedDemo({ ...row, manifest: { ...row.manifest,
+    renditions: [{ width: 256, height: 144, playlist: '144p/index.m3u8' }, ...row.manifest.renditions] } }, 'https://media.example');
+  assert.deepEqual(withLow.qualities.map(q => q.height), [144, 360, 720]);
   const small = publishedDemo({ ...row, manifest: { ...row.manifest,
     renditions: [{ width: 384, height: 216, playlist: '216p/index.m3u8' }] } }, 'https://media.example');
   assert.deepEqual(small.qualities.map(q => q.height), [216], 'keep actual source size below the standard ladder');

@@ -240,7 +240,7 @@ if (!manifestOnly) {
 const renditions = {};
 for (const id of [...ids, 'yuqi-intro']) {
   renditions[id] = [];
-  for (const height of [720, 480, 360]) {
+  for (const height of [720, 480, 360, 144]) {
     const file = height === 720 && id !== 'platform-walkthrough' ? `${id}.mp4` : `${id}-${height}.mp4`;
     if (!manifestOnly && (!only || id === only || id === 'yuqi-intro') && !(height === 720 && id !== 'platform-walkthrough')) run(['-i', path.join(out, `${id}.mp4`), '-vf', `scale=-2:${height}`, ...encode, path.join(out, file)]);
     renditions[id].push({ height, src: `/demos/${file}`, bytes: (await fs.stat(path.join(out, file))).size });

@@ -35,9 +35,10 @@ test('restore clamps to the new duration and tolerates autoplay rejection', asyn
   assert.equal(element.currentTime, 9.99);
   await Promise.resolve();
 });
-test('every local full-length video has real 720p, 480p and 360p variants', () => {
+test('every local full-length video has real 720p, 480p, 360p and 144p variants', () => {
   for (const demo of [...LOCAL_DEMOS, LOCAL_INTRO]) {
-    assert.deepEqual(demo.qualities.map(option => option.height), [720, 480, 360]);
+    assert.deepEqual(demo.qualities.map(option => option.height), [720, 480, 360, 144]);
+    assert.ok(demo.qualities.at(-1).bytes < demo.qualities.at(-2).bytes);
     for (const option of demo.qualities) {
       assert.equal(fs.statSync(new URL(`../public${option.src}`, import.meta.url)).size, option.bytes);
     }
@@ -55,11 +56,14 @@ test('the intro delegates to the same custom player, without native controls or 
   assert.doesNotMatch(intro, /HeroIntroBadge|<video/);
 });
 test('auto uses player size and network hints and never invents a rendition', () => {
-  const options = [720, 480, 360].map(height => ({ height }));
+  const options = [720, 480, 360, 144].map(height => ({ height }));
   assert.equal(automaticQuality(options, { width: 1200 }), 720);
   assert.equal(automaticQuality(options, { width: 320, pixelRatio: 3 }), 360);
   assert.equal(automaticQuality(options, { width: 1200, saveData: true }), 360);
-  assert.equal(automaticQuality(options, { effectiveType: 'slow-2g' }), 360);
+  assert.equal(automaticQuality(options, { effectiveType: 'slow-2g' }), 144);
+  assert.equal(automaticQuality(options, { effectiveType: '2g' }), 144);
+  assert.equal(automaticQuality(options, { downlink: .35 }), 144);
+  assert.equal(automaticQuality(options.slice(0, 3), { effectiveType: '2g' }), 360);
   assert.equal(automaticQuality(options, { effectiveType: '3g' }), 480);
   assert.equal(automaticQuality(options, { downlink: .8 }), 360);
   assert.equal(automaticQuality(options, { downlink: 2 }), 480);
