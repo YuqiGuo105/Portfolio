@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import {
   Bell,
+  Activity,
   BookOpen,
   Bot,
   BriefcaseBusiness,
@@ -78,6 +79,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/knowledge", label: "Knowledge base", icon: Database, adminOnly: true },
       { href: "/admin/conversations", label: "Conversations", icon: History },
+      { href: "/admin/model-logs", label: "Model logs", icon: Activity, adminOnly: true },
       { href: "/admin/operations", label: "Operations timeline", icon: Route },
       { href: "/admin/cost-guardrails", label: "Cost guardrails", icon: ShieldCheck },
       ...(process.env.NEXT_PUBLIC_DISCOVERY_ENABLED === '1' ? [{ href: '/admin/discovery', label: 'Discovery & safety', icon: ShieldCheck }] : []),

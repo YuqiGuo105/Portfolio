@@ -17,7 +17,7 @@ export function qwenConfiguration(env = process.env) {
   return { configured: Boolean(env.QWEN_LIVE_API_KEY && endpoint), model, endpoint };
 }
 
-export function createQwenConnection({ env = process.env, page, profile, guide, now = Date.now,
+export function createQwenConnection({ env = process.env, page, profile, guide, modelLog, now = Date.now,
   connect = (url, options) => new WebSocket(url, options) } = {}) {
   const config = qwenConfiguration(env);
   if (!config.configured) throw new Error('Qwen voice is not configured.');
@@ -183,11 +183,13 @@ export function createQwenConnection({ env = process.env, page, profile, guide, 
       if (event.type === 'response.created') { answering = true; heardAt = -Infinity; }
       if (event.type === 'response.done') answering = false;
       const response = responseFor(event);
+      if (event.type === 'response.created' && response.status === null) modelLog?.started(response);
       if (event.type === 'response.done') {
         if (response.status !== null) return;
         response.status = event.response?.status || 'completed';
         response.collecting = true;
         // Interrupted work still costs tokens, but must never resume or play.
+        modelLog?.done(response, event.response?.usage || event.usage);
         usage(event.response?.usage || event.usage);
         if (closed || response.interrupted) return;
         if (response.status === 'failed') { fail(); return; }

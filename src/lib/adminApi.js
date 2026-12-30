@@ -149,6 +149,12 @@ export const adminApi = {
       });
     },
   },
+  modelLogs: {
+    list(filters, signal) {
+      const params = new URLSearchParams(filters);
+      return request(`/api/admin/model-logs?${params}`, { cache: "no-store", signal });
+    },
+  },
   conversations: {
     list({ query = "", hours = 168, limit = 50 } = {}) {
       const params = new URLSearchParams({

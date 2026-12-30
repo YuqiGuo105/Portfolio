@@ -255,6 +255,8 @@ test("conversations UI merges fixtures, folds transcripts, and isolates partial 
   const voiceItem = mapVoiceConversation(call({ messages: [message("fixture-message", { content: "<script>unsafe()</script> **plain transcript**" })] }));
   const voiceData = { items: [voiceItem], scope: voiceHistoryResponse([], voiceHistoryOptions({ limit: 100 }, now)).scope };
   const { default: Page } = await compile("../pages/admin/conversations.js", {
+    "next/router": { useRouter: () => ({ query: {} }) },
+    "../../src/components/admin/AdminSessionContext": { useAdminSession: () => ({ role: "VIEWER" }) },
     "next/dynamic": { __esModule: true, default: () => ({ content }) => React.createElement("p", null, content) },
     "../../src/components/admin/AdminLayout": { __esModule: true, default: ({ children }) => React.createElement("main", null, children) },
     "../../src/components/admin/AdminUI": ui,

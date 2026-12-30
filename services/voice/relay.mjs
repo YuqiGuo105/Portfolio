@@ -5,6 +5,7 @@ import { createProfileLoader } from '../../src/lib/voice/publicProfile.mjs';
 import { createGuideLoader } from '../../src/lib/voice/publicGuide.mjs';
 import { createVoiceHistory } from '../../src/lib/voice/history.mjs';
 import { createQwenConnection, qwenConfiguration } from './qwenTransport.mjs';
+import { createVoiceModelLog } from './modelLog.mjs';
 
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const ORIGINS = new Set(['https://www.yuqi.site', 'https://yuqi.site']);
@@ -103,7 +104,7 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
     if (!configured || req.url !== '/voice' || !origins.has(req.headers.origin) || wss.clients.size >= 4) { socket.destroy(); return; }
     wss.handleUpgrade(req, socket, head, client => {
       let closed = false, claiming = false, ready = false, upstream, ticketHash, call, guideSource;
-      let history, historyStart, closePromise;
+      let history, historyStart, closePromise, modelLog;
       let inputBytes = 0, outputBytes = 0, estimatedUsd = 0, turns = 0, toolCount = 0;
       // What Mr. Pot has said in the turn being spoken, whether he showed a section in it himself,
       // and how often the page was moved for him (see the end of a turn below).
@@ -121,7 +122,10 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
         cachedUntil = 0;
         // Retain the request's socket while Cloud Run finishes the final writes.
         // A hangup during start must close the row after its insert settles.
-        const flush = Promise.resolve(historyStart).catch(() => {}).then(() => history?.close(reason));
+        const flush = Promise.allSettled([
+          Promise.resolve(historyStart).catch(() => {}).then(() => history?.close(reason)),
+          modelLog?.close(reason, ready),
+        ]);
         let flushTimer;
         const deadline = new Promise(resolve => { flushTimer = setTimeout(resolve, 6000); });
         closePromise = Promise.race([flush, deadline]).catch(() => {}).finally(() => {
@@ -210,7 +214,8 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
             } catch { stop('history_unavailable'); return; }
             if (closed) return;
             const setup = wireSetup(LIVE_MODEL, liveConfig(call.page, profile, guide));
-            if (selection === 'qwen') upstream = createQwenConnection({ env, page: call.page, profile, guide, connect });
+            modelLog = createVoiceModelLog({ env, fetchImpl, now, provider, model, conversationId: history?.conversationId });
+            if (selection === 'qwen') upstream = createQwenConnection({ env, page: call.page, profile, guide, connect, modelLog });
             else {
               const tokenResponse = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
                 method: 'POST', signal: controller.signal, redirect: 'error',

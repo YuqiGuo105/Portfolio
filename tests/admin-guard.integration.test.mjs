@@ -13,6 +13,10 @@ const mockedSource = source
 const { requireAdminUser, requireSupabaseUser, forwardJson } = await import(
   `data:text/javascript;base64,${Buffer.from(mockedSource).toString("base64")}`
 );
+const logRoute = await readFile(new URL("../pages/api/admin/model-logs.js", import.meta.url), "utf8");
+const { default: modelLogs } = await import(`data:text/javascript;base64,${Buffer.from(
+  logRoute.replace("../../../src/lib/agentServiceProxy", `data:text/javascript;base64,${Buffer.from(mockedSource).toString("base64")}`)
+).toString("base64")}`);
 
 function response() {
   return {
@@ -42,6 +46,36 @@ test("API guards enforce verified identity and managed roles", async (t) => {
   });
   const req = { headers: { authorization: "Bearer fixture-session" } };
   globalThis.__adminGuardTestUser = { data: { user: fixtureUser } };
+
+  await t.test("model logs require ADMIN, disable caching and only forward allowed filters", async () => {
+    let role = "EDITOR";
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      if (url === "https://admin.example.test/api/admin/users/me") {
+        return { ok: true, status: 200, json: async () => ({ role }) };
+      }
+      calls.push({ url, options });
+      return { status: 200, headers: new Headers(), text: async () => "{}" };
+    };
+    const request = { ...req, method: "GET", query: { source: "bigquery", q: "safety&status", sql: "ignored" } };
+    for (const [change, code] of [[{ method: "POST" }, 405], [{ headers: {} }, 401], [{}, 403]]) {
+      const res = response();
+      await modelLogs({ ...request, ...change }, res);
+      assert.equal(res.code, code);
+      assert.match(res.headers["Cache-Control"], /no-store/);
+    }
+    assert.equal(calls.length, 0);
+    role = "ADMIN";
+    const invalid = response();
+    await modelLogs({ ...request, query: { q: ["one", "two"] } }, invalid);
+    assert.equal(invalid.code, 400);
+    const res = response();
+    await modelLogs(request, res);
+    assert.equal(res.code, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://agent.example.test/api/admin/model-logs?source=bigquery&q=safety%26status");
+    assert.equal(calls[0].options.headers.Authorization, "Bearer fixture-internal");
+  });
 
   await t.test("missing token returns 401 without an upstream request", async () => {
     globalThis.fetch = async () => { throw new Error("Must not reach backend"); };

@@ -1,0 +1,63 @@
+.logs button {
+  height: 36px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.logs [role="group"] button { height: 30px; }
+.logs button:disabled { cursor: default; }
+.logs .filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  align-items: center;
+}
+.logs .filters select { width: auto; height: 38px; }
+.logs .search { overflow: visible; }
+.logs .search input[type="search"] {
+  border: 1px solid #cfd6db;
+  border-radius: 6px;
+  height: 38px;
+  padding: 7px 10px 7px 33px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.logs .search input[type="search"]:focus { outline: 2px solid #0f766e40; border-color: #0f766e; }
+.logs td a { color: #0f766e; white-space: nowrap; }
+.logs td a:hover { text-decoration: underline; }
+.logs td[data-label] { white-space: nowrap; }
+.logs .period button { flex: 1; }
+
+@media (max-width: 1050px) {
+  .logs .filters { grid-template-columns: 1fr auto; gap: 8px; }
+  .logs .search { grid-column: 1 / -1; }
+  .logs .filters select { width: 100%; min-width: 0; padding-right: 12px; }
+  .logs table, .logs tbody { display: block; }
+  .logs table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .logs table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    gap: 5px 8px;
+    border-bottom: 1px solid #e3e8eb;
+    padding: 16px 12px;
+  }
+  .logs table tbody tr td { padding: 0; border-bottom: 0; overflow-wrap: anywhere; }
+  .logs td:nth-child(1) { grid-area: 1 / 1 / 2 / 3; color: #63707b; font-size: 12px; }
+  .logs td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+  .logs td:nth-child(2) div { display: inline; margin-left: 6px; }
+  .logs td:nth-child(3) { grid-area: 3 / 1 / 4 / 4; }
+  .logs td:nth-child(4) { grid-area: 2 / 3 / 3 / 4; text-align: right; }
+  .logs td:nth-child(8) { grid-area: 1 / 3 / 2 / 4; text-align: right; }
+  .logs td[data-label] { grid-row: 4; white-space: normal; }
+  .logs td[data-label]::before {
+    display: block;
+    margin: 7px 0 3px;
+    font-size: 11px;
+    color: #63707b;
+    content: attr(data-label);
+  }
+}
+@media (max-width: 480px) {
+  .logs button { height: 42px; }
+  .logs .search input[type="search"] { height: 42px; font-size: 16px; }
+  .logs [role="group"] button { height: 36px; padding-inline: 8px; }
+}

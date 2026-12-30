@@ -95,6 +95,51 @@ async function fixture(options = {}) {
   };
 }
 
+for (const scenario of ['complete', 'interrupted', 'google']) {
+  test('voice model logs: private, idempotent summary for ' + scenario, async () => {
+    const rows = [];
+    let conversationId;
+    const f = await fixture({
+      env: { ...qwenEnv, ...recordingEnv, VOICE_PROVIDER: scenario === 'google' ? 'google' : 'qwen', VOICE_MODEL_LOGS: 'true' },
+      fetchImpl: async (url, init) => {
+        if (url.includes('/conversation?on_conflict')) conversationId = JSON.parse(init.body).id;
+        if (url.includes('/outbox_event?on_conflict=id')) {
+          rows.push(JSON.parse(init.body));
+          if (rows.length === 1) return { ok: false, status: 503 };
+        }
+        return { ok: true };
+      },
+    });
+    try {
+      const call = await f.open((await f.reserve()).data.ticket);
+      const provider = f.providers[0];
+      if (scenario === 'google') emit(provider, { usageMetadata: { totalTokenCount: 99 }, error: {} });
+      else {
+        for (const id of ['a', 'b']) {
+          emit(provider, { type: 'response.created', response: { id } });
+          emit(provider, { type: 'response.audio_transcript.delta', response_id: id, delta: 'PRIVATE_TEST' });
+          if (scenario === 'interrupted' && id === 'b') break;
+          const event = { type: 'response.done', response: { id, status: 'completed',
+            usage: { input_tokens: 7, output_tokens: 6, total_tokens: 13 } } };
+          emit(provider, event);
+          emit(provider, event);
+        }
+        call.client.send(JSON.stringify({ type: 'hangup' }));
+      }
+      await call.closed;
+      assert.equal(rows.length, 2);
+      assert.deepEqual(rows[0], rows[1]);
+      assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_TEST|Public page|history-test-only/);
+      const summary = rows[0].payload_json;
+      assert.ok(conversationId);
+      assert.equal(summary.runId, conversationId);
+      assert.equal(summary.status, scenario === 'google' ? 'failed' : 'success');
+      assert.equal(summary.payload.operation, 'voice_live');
+      assert.deepEqual(summary.payload.usage, scenario === 'complete' ? { inputTokens: 14, outputTokens: 12 } : {});
+    } finally { await f.close(); }
+  });
+}
+
 test('signed one-use ticket rejects altered payloads, foreign origins, expiry and private context', () => {
   const now = Date.now();
   const payload = { nonce: 'a'.repeat(64), origin, exp: now + 29000, page };

@@ -135,6 +135,7 @@ are explicitly configured as 16 kHz input and 24 kHz output.
 | `QWEN_LIVE_TRIAL_LEDGER` | Approval-scoped receipt file; preserves the call cap across local restarts |
 | `NEXT_PUBLIC_VOICE_DEFAULT_PROVIDER=qwen` | Use the local Qwen protocol in development; production uses the server-selected relay provider |
 | `VOICE_RECORD_TRANSCRIPTS=true` | Save provider text to the existing private conversation database; requires server-side Supabase credentials |
+| `VOICE_MODEL_LOGS=true` | Write one metadata-only model call to the private outbox on close. Requires server-side Supabase credentials. Independent of transcript retention. |
 
 Once live verification succeeds, explicitly enable the approved runtime and run
 `node --env-file=.env.voice-qwen.local scripts/dev-voice.mjs` on an unused

@@ -4,6 +4,7 @@
 !services/voice/server.mjs
 !services/voice/relay.mjs
 !services/voice/qwenTransport.mjs
+!services/voice/modelLog.mjs
 !services/voice/modelGateway.mjs
 !services/voice/Dockerfile
 !services/voice/package.json

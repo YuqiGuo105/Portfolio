@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, ExternalLink, Mic, RefreshCw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/router";
+import { useAdminSession } from "../../src/components/admin/AdminSessionContext";
 import AdminLayout from "../../src/components/admin/AdminLayout";
 import { DataState, PageHeader, StatusPill, adminStyles as ui } from "../../src/components/admin/AdminUI";
 import { adminApi } from "../../src/lib/adminApi";
@@ -35,9 +37,16 @@ const KIBANA_DASHBOARD = process.env.NEXT_PUBLIC_KIBANA_DASHBOARD_URL ||
   "&_q=(filters:!(),query:(language:kuery,query:''))";
 
 export default function ConversationsPage() {
+  const { query: route } = useRouter();
   const [items, setItems] = useState([]);
   const [query, setQuery] = useState("");
   const [hours, setHours] = useState(168);
+  useEffect(() => {
+    if (typeof route.runId === "string" && /^[0-9a-f-]{36}$/i.test(route.runId)) {
+      setQuery(route.runId);
+      setHours(720);
+    }
+  }, [route.runId]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -241,6 +250,7 @@ function RatedAnswers({ rated, shown, loading, onRetry }) {
 }
 
 function AgentRun({ item, verdict, rated }) {
+  const admin = useAdminSession()?.role === "ADMIN";
   return (
                 <article className={ui.conversation}>
                   <div className={ui.conversationHeader}>
@@ -251,7 +261,11 @@ function AgentRun({ item, verdict, rated }) {
                       <span>{formatLatency(item.latencyMs)}</span>
                       {item.route && <span>{item.route}</span>}
                     </div>
-                    <span className={ui.mono}>run {shortId(item.runId)}</span>
+                    {admin && item.runId ? (
+                      <a className={ui.mono} href={`/admin/model-logs?runId=${encodeURIComponent(item.runId)}`}>
+                        Model logs / {shortId(item.runId)}
+                      </a>
+                    ) : <span className={ui.mono}>run {shortId(item.runId)}</span>}
                   </div>
                   <div className={ui.messagePair}>
                     <div className={ui.messageRole}>User</div>
@@ -293,6 +307,7 @@ function AgentRun({ item, verdict, rated }) {
 }
 
 function VoiceConversation({ item }) {
+  const admin = useAdminSession()?.role === "ADMIN";
   const [expanded, setExpanded] = useState(false);
   return (
     <article className={ui.conversation}>
@@ -304,7 +319,9 @@ function VoiceConversation({ item }) {
           <span>{formatDateTime(item.startedAt)}</span>
           <span>{item.durationMs == null ? (item.status === "active" ? "Call duration pending" : "Call duration unavailable") : `Call duration ${formatCallDuration(item.durationMs)}`}</span>
         </div>
-        <span className={ui.mono} title={item.id}>call {shortId(item.id)}</span>
+        {admin ? <a className={ui.mono} href={`/admin/model-logs?runId=${encodeURIComponent(item.id)}`}>
+          Voice log / {shortId(item.id)}
+        </a> : <span className={ui.mono} title={item.id}>call {shortId(item.id)}</span>}
       </div>
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary style={{ cursor: "pointer", color: "#6b7280", fontSize: "13px", fontWeight: 500 }}>
