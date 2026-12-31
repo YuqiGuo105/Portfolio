@@ -137,9 +137,19 @@ test('the live chat tab sets expectations, opens TalkNest safely and offers the 
   const url = new URL(link.getAttribute('href'));
   assert.equal(url.origin, 'https://talknest-refresh.onrender.com'); assert.equal(url.searchParams.get('connect'), 'Yuqi Guo');
   assert.equal(link.target, '_blank'); assert.equal(link.rel, 'noopener noreferrer');
-  assert.match($('#talk-panel-chat').textContent, /calls need both of us there at the same time/);
+  const hint = () => $('#talk-panel-chat [aria-live]').textContent;
+  assert.match(hint(), /offline/);
+  for (const [choice, expectation] of [['Voice', /both online.*phone/], ['Video', /both online.*camera/], ['Meeting', /time zone/]]) {
+    const radio = $('#talk-panel-chat input[value="' + choice + '"]');
+    await act(async () => Simulate.change(radio));
+    assert.ok(radio.checked);
+    assert.match(hint(), expectation);
+    assert.equal($('#talk-panel-chat a').href, url.href);
+  }
+  assert.deepEqual(requests, []);
   await click(button('Send a message instead'));
   assert.equal(all('[role="tab"]')[0].getAttribute('aria-selected'), 'true');
+  assert.equal(document.activeElement.id, 'talk-tab-message');
 });
 
 test('arrow keys move between the choices', async () => {

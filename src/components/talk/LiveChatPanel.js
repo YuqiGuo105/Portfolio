@@ -1,27 +1,52 @@
-import { ArrowUpRight } from "lucide-react";
+import { useId, useState } from "react";
+import Image from "next/image";
+import { ArrowUpRight, CalendarDays, MessageCircle, Phone, Video } from "lucide-react";
 import { TALKNEST_URL } from "./links";
 import styles from "./Talk.module.css";
 
-// TalkNest is a separate app (sign-in, real-time messages, voice and video). This panel sets
-// expectations before sending anyone there, and points back to the message form for anything
-// that needs a dependable answer.
+const options = [
+  { label: "Text", icon: MessageCircle, hint: "Text anytime. Messages are saved even if I’m offline." },
+  { label: "Voice", icon: Phone, hint: "When we’re both online, tap the phone icon in chat." },
+  { label: "Video", icon: Video, hint: "When we’re both online, tap the camera icon in chat." },
+  { label: "Meeting", icon: CalendarDays, hint: "Suggest a time and time zone in chat to plan a call." },
+];
+
+// TalkNest deep-links to the conversation, not to a call or calendar booking.
 export default function LiveChatPanel({ onMessage }) {
+  const group = useId();
+  const [selected, setSelected] = useState(options[0]);
   return (
-    <div className={styles.hub}><div className={styles.explain}>
-      <h3 className={styles.panelTitle}>Chat or call me on TalkNest</h3>
-      <p>TalkNest is the chat and calling app I built. Text is saved, so you can write even when I am offline; voice and video calls need both of us there at the same time.</p>
-      <ol className={styles.sequence}>
-        <li>Open TalkNest and sign in with Google or an email address.</li>
-        <li>You land in a conversation with me. No need to search for my name.</li>
-        <li>Write a message, or use the call buttons when I am online.</li>
-      </ol>
-      <div className={styles.explainActions}>
-        <a className={styles.primary} href={TALKNEST_URL} target="_blank" rel="noopener noreferrer">
-          Open TalkNest <ArrowUpRight size={17} aria-hidden="true" />
-        </a>
-        <button type="button" className={styles.textButton} onClick={onMessage}>Send a message instead</button>
+    <div className={styles.hub}>
+      <div className={styles.explain}>
+        <div className={styles.chatHeader}>
+          <Image src="/assets/images/talknest-cover.webp" alt="" width={72} height={72} />
+          <div>
+            <h3 className={styles.panelTitle}>Chat with me on TalkNest</h3>
+            <p>Sign in with Google or email to go straight to our chat.</p>
+          </div>
+        </div>
+        <fieldset className={styles.chatOptions}>
+          <legend className={styles.srOnly}>How would you like to connect?</legend>
+          {options.map(option => {
+            const Icon = option.icon;
+            return (
+              <label key={option.label}>
+                <input type="radio" name={group} value={option.label} checked={selected === option}
+                  onChange={() => setSelected(option)} />
+                <span><Icon size={18} aria-hidden="true" />{option.label}</span>
+              </label>
+            );
+          })}
+        </fieldset>
+        <p className={styles.chatHint} aria-live="polite">{selected.hint}</p>
+        <div className={styles.chatActions}>
+          <a className={styles.primary} href={TALKNEST_URL} target="_blank" rel="noopener noreferrer" aria-describedby={group}>
+            Open TalkNest <ArrowUpRight size={17} aria-hidden="true" />
+          </a>
+          <button type="button" className={styles.textButton} onClick={onMessage}>Send a message instead</button>
+        </div>
+        <p className={styles.chatNote} id={group}>New tab · First load may take up to a minute.</p>
       </div>
-      <p className={styles.small} style={{ marginTop: 14 }}>TalkNest opens in a new tab and runs on a small free server, so the first load can take up to a minute. For anything that needs a reply by a certain day, a message is the safer choice.</p>
-    </div></div>
+    </div>
   );
 }

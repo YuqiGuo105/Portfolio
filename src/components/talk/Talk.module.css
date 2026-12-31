@@ -426,6 +426,84 @@
   margin-top: 10px;
 }
 
+.chatHeader {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+
+.chatHeader img { border-radius: 8px; }
+.hub.hub .chatHeader .panelTitle { margin-bottom: 4px; }
+.hub.hub .chatHeader p { color: var(--muted); }
+
+.hub.hub .chatOptions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 16px 0 12px;
+  min-width: 0;
+  border-bottom: 1px solid var(--soft-line);
+}
+
+.hub.hub .chatOptions label {
+  position: relative;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.hub.hub .chatOptions input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.chatOptions span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+}
+
+.chatOptions svg { color: var(--accent); }
+.chatOptions input[value="Voice"] + span svg { color: var(--tab-active, var(--warn)); }
+.chatOptions input[value="Video"] + span svg { color: #6454b4; }
+:global(body.dark-skin) .chatOptions input[value="Video"] + span svg { color: #b9afff; }
+.chatOptions input[value="Meeting"] + span svg { color: var(--warn); }
+.chatOptions label:hover span { background: var(--tint); }
+.chatOptions input:checked + span { border-color: var(--accent); font-weight: 500; }
+.chatOptions input:focus-visible + span { outline: 2px solid var(--accent); }
+
+@container (max-width: 480px) {
+  .hub.hub .explain .chatHint { min-height: 3em; }
+}
+
+.chatActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 14px;
+}
+
+.hub.hub .chatActions .textButton { min-height: 44px; justify-content: center; }
+.hub.hub .chatActions .textButton:hover { color: var(--accent-hover); }
+.hub.hub .explain .chatNote { color: var(--muted); font-size: 13px; margin-top: 10px; }
+
+@container (max-width: 460px) {
+  .chatHeader { grid-template-columns: 56px 1fr; gap: 12px; }
+  .hub.hub .chatHeader .panelTitle { font-size: 18px; }
+  .hub.hub .chatHeader p { font-size: 14px; }
+  .chatOptions span { flex-direction: column; gap: 4px; padding: 6px 0; }
+  .hub.hub .chatOptions label { font-size: 13px; }
+  .chatActions { display: grid; }
+  .hub.hub .explain .chatNote { text-align: center; margin-top: 0; }
+}
+
 .hub.hub .checklist {
   display: grid;
   gap: 8px;

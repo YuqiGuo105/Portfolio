@@ -55,6 +55,35 @@ try {
         .some(el => { const rect = el.getBoundingClientRect(); return rect.left < -1 || rect.right > innerWidth + 1; }));
       assert.equal(overflow, false, `${theme} ${width}px: contact controls stay on screen`);
       await section.screenshot({ path: `/tmp/contact-layout-${theme}-${width}.png` });
+      await tabs.nth(1).click();
+      const chat = section.locator('#talk-panel-chat');
+      const cover = chat.locator('img:not([aria-hidden])');
+      await cover.scrollIntoViewIfNeeded();
+      await cover.evaluate(img => img.decode());
+      const open = chat.getByRole('link', { name: 'Open TalkNest' });
+      const back = chat.getByRole('button', { name: 'Send a message instead' });
+      await page.mouse.move(0, 0);
+      await section.locator('[data-talk-hub]').screenshot({ path: `/tmp/talknest-${theme}-${width}.png` });
+      const actionOffset = () => open.evaluate(link => link.getBoundingClientRect().top -
+        link.closest('[role="tabpanel"]').getBoundingClientRect().top);
+      const top = await actionOffset();
+      for (const mode of ['Text', 'Voice', 'Video', 'Meeting', 'Text']) {
+        const option = chat.getByRole('radio', { name: mode });
+        await option.check();
+        assert.ok(await option.isChecked());
+        assert.equal(await actionOffset(), top, `${theme} ${width}px: action stays put for ${mode}`);
+        for (const control of [option, open, back]) {
+          const box = await control.boundingBox();
+          assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1, `${theme} ${width}px: ${mode} fits`);
+        }
+      }
+      await page.keyboard.press('ArrowRight');
+      assert.ok(await chat.getByRole('radio', { name: 'Voice' }).isChecked());
+      await page.keyboard.press('ArrowLeft');
+      assert.ok(await chat.getByRole('radio', { name: 'Text' }).isChecked());
+      await back.click();
+      assert.equal(await tabs.nth(0).evaluate(node => node === document.activeElement), true);
+      assert.equal(await form.locator('textarea[name="message"]').inputValue(), 'Keep this draft when switching tabs.');
     }
     await tabs.nth(0).focus();
     await page.keyboard.press('ArrowRight');
