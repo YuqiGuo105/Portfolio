@@ -95,6 +95,37 @@ async function fixture(options = {}) {
   };
 }
 
+test('only a durable log wakes the Agent with a scoped workload token and no conversation data', async t => {
+  const { createVoiceModelLog } = await import('../services/voice/modelLog.mjs');
+  const endpoint = 'https://portfolio-agent-service-y45c2mnbja-uc.a.run.app/internal/model-logs/dispatch';
+  const warnings = [];
+  t.mock.method(console, 'warn', entry => warnings.push(JSON.parse(entry).event));
+  for (const mode of ['ok','disabled','not_saved','unavailable']) {
+    const calls = [];
+    const log = createVoiceModelLog({
+      env: { ...recordingEnv, VOICE_MODEL_LOGS: 'true', VOICE_LOG_DISPATCH: String(mode !== 'disabled') },
+      model: 'qwen', provider: 'Qwen', conversationId: 'private-id', now: Date.now,
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        if (url.startsWith(recordingEnv.SUPABASE_URL)) return { ok: mode !== 'not_saved', status: 400 };
+        if (url.startsWith('http://metadata.google.internal/')) return { ok: true, text: async () => 'test-identity' };
+        return { status: mode === 'unavailable' ? 503 : 204 };
+      },
+    });
+    await log.close('client_hangup', true);
+    if (mode === 'disabled' || mode === 'not_saved') { assert.equal(calls.length, 1); continue; }
+    assert.equal(calls.length, 3);
+    assert.equal(new URL(calls[1].url).searchParams.get('audience'), endpoint);
+    assert.equal(calls[1].init.headers['Metadata-Flavor'], 'Google');
+    assert.equal(calls[2].url, endpoint);
+    assert.equal(calls[2].init.method, 'POST');
+    assert.deepEqual(calls[2].init.headers, { 'X-Model-Log-Identity': 'test-identity' });
+    assert.equal(calls[2].init.redirect, 'error');
+    assert.equal(calls[2].init.body, undefined);
+  }
+  assert.deepEqual(warnings, ['voice_model_log_not_saved','voice_dispatch_deferred']);
+});
+
 for (const scenario of ['complete', 'interrupted', 'google']) {
   test('voice model logs: private, idempotent summary for ' + scenario, async () => {
     const rows = [];

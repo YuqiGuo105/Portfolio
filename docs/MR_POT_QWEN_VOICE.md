@@ -136,6 +136,7 @@ are explicitly configured as 16 kHz input and 24 kHz output.
 | `NEXT_PUBLIC_VOICE_DEFAULT_PROVIDER=qwen` | Use the local Qwen protocol in development; production uses the server-selected relay provider |
 | `VOICE_RECORD_TRANSCRIPTS=true` | Save provider text to the existing private conversation database; requires server-side Supabase credentials |
 | `VOICE_MODEL_LOGS=true` | Write one metadata-only model call to the private outbox on close. Requires server-side Supabase credentials. Independent of transcript retention. |
+| `VOICE_LOG_DISPATCH=true` | After the insert, notify the production Agent with a Google workload ID token. Sends no conversation body and needs no new secret. A missed notification is recovered by the worker. |
 
 Once live verification succeeds, explicitly enable the approved runtime and run
 `node --env-file=.env.voice-qwen.local scripts/dev-voice.mjs` on an unused

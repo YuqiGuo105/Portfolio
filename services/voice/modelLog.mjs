@@ -1,5 +1,23 @@
 import { randomUUID } from 'node:crypto';
 
+// Only the Agent may receive this workload identity. Never take a URL or ID from a caller.
+const dispatch = 'https://portfolio-agent-service-y45c2mnbja-uc.a.run.app/internal/model-logs/dispatch';
+async function notifyAgent(fetchImpl, id) {
+  const signal = AbortSignal.timeout(4200);
+  try {
+    const metadata = await fetchImpl('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience='
+      + encodeURIComponent(dispatch), { headers: { 'Metadata-Flavor': 'Google' }, redirect: 'error', signal });
+    if (!metadata.ok) throw new Error();
+    const identity = (await metadata.text()).trim();
+    if (!identity) throw new Error();
+    const result = await fetchImpl(dispatch, { method: 'POST', redirect: 'error', signal,
+      headers: { 'X-Model-Log-Identity': identity } });
+    if (result.status === 204) return;
+    await result.body?.cancel();
+  } catch { /* The durable row remains eligible for the scheduled worker. */ }
+  console.warn(JSON.stringify({ event: 'voice_dispatch_deferred', id }));
+}
+
 // Exactly one call summary, never a copy of the ticket, audio, page, or transcript.
 export function createVoiceModelLog({ env, fetchImpl, now, model, provider, conversationId }) {
   if (env.VOICE_MODEL_LOGS !== 'true') return null;
@@ -42,7 +60,10 @@ export function createVoiceModelLog({ env, fetchImpl, now, model, provider, conv
               Prefer: 'resolution=ignore-duplicates,return=minimal' },
             body: JSON.stringify(row),
           });
-          if (res.ok) return;
+          if (res.ok) {
+            if (env.VOICE_LOG_DISPATCH === 'true') await notifyAgent(fetchImpl, id);
+            return;
+          }
           await res.body?.cancel();
           if (res.status < 500 && res.status !== 429) break;
         } catch { /* The same primary key makes retry after timeout safe. */ }
