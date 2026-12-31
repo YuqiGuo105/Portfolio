@@ -118,6 +118,11 @@ export function createVoiceRelay({ env = process.env, now = Date.now, fetchImpl 
         closed = true; controller.abort(); holders.delete(stop);
         for (const timer of timers) { clearTimeout(timer); clearInterval(timer); }
         if (upstream && upstream.readyState !== WebSocket.CLOSED) upstream.terminate();
+        // End audio immediately, including remote hangups. Keep relay.closed
+        // as the final storage/transport receipt for existing clients.
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify({ type: 'relay.ended', reason }));
+        }
         if (ticketHash) budget('release', ticketHash).catch(() => {});
         cachedUntil = 0;
         // Retain the request's socket while Cloud Run finishes the final writes.

@@ -132,7 +132,7 @@ export class GoogleLiveSession {
 
   handle(message) {
     if (this.closed) return;
-    if (message.type === 'relay.closed') {
+    if (message.type === 'relay.ended' || message.type === 'relay.closed') {
       const notes = { replaced: 'Mr. Pot answered a newer call, so this one ended.', time_limit: 'Call time limit reached.', usage_limit: 'Call usage limit reached.', output_limit: 'Call response limit reached.', profile_unavailable: 'Portfolio facts could not be loaded. Please try later.', disabled: 'Voice is temporarily paused.' };
       this.close(notes[message.reason] || 'Call ended.'); return;
     }

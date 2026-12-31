@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
+import https from 'node:https';
 import { once } from 'node:events';
 import { EventEmitter } from 'node:events';
 import WebSocket from 'ws';
@@ -100,8 +101,21 @@ test('only a durable log wakes the Agent with a scoped workload token and no con
   const endpoint = 'https://portfolio-agent-service-y45c2mnbja-uc.a.run.app/internal/model-logs/dispatch';
   const warnings = [];
   t.mock.method(console, 'warn', entry => warnings.push(JSON.parse(entry).event));
-  for (const mode of ['ok','disabled','not_saved','unavailable']) {
-    const calls = [];
+  let calls, mode;
+  t.mock.method(https, 'request', (url, init) => {
+    calls.push({ url, init });
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.end = () => {
+      if (mode === 'network') return req.emit('error', new Error('private'));
+      req.emit('finish');
+      if (mode === 'dropped') return req.emit('error', new Error('private'));
+      req.emit('response', { statusCode: mode === 'unavailable' ? 503 : 204, resume() {} });
+    };
+    return req;
+  });
+  for (mode of ['ok','disabled','not_saved','unavailable','network','dropped']) {
+    calls = [];
     const log = createVoiceModelLog({
       env: { ...recordingEnv, VOICE_MODEL_LOGS: 'true', VOICE_LOG_DISPATCH: String(mode !== 'disabled') },
       model: 'qwen', provider: 'Qwen', conversationId: 'private-id', now: Date.now,
@@ -109,7 +123,7 @@ test('only a durable log wakes the Agent with a scoped workload token and no con
         calls.push({ url, init });
         if (url.startsWith(recordingEnv.SUPABASE_URL)) return { ok: mode !== 'not_saved', status: 400 };
         if (url.startsWith('http://metadata.google.internal/')) return { ok: true, text: async () => 'test-identity' };
-        return { status: mode === 'unavailable' ? 503 : 204 };
+        assert.fail('unexpected fetch');
       },
     });
     await log.close('client_hangup', true);
@@ -120,10 +134,96 @@ test('only a durable log wakes the Agent with a scoped workload token and no con
     assert.equal(calls[2].url, endpoint);
     assert.equal(calls[2].init.method, 'POST');
     assert.deepEqual(calls[2].init.headers, { 'X-Model-Log-Identity': 'test-identity' });
-    assert.equal(calls[2].init.redirect, 'error');
+    assert.equal(calls[2].init.agent, false);
     assert.equal(calls[2].init.body, undefined);
   }
-  assert.deepEqual(warnings, ['voice_model_log_not_saved','voice_dispatch_deferred']);
+  assert.deepEqual(warnings, ['voice_model_log_not_saved','voice_dispatch_rejected',
+    'voice_dispatch_deferred','voice_dispatch_unconfirmed']);
+});
+
+test('a stalled identity lookup cannot delay the end signal or duplicate the stored summary', { timeout: 5000 }, async t => {
+  const rows = [], warnings = [];
+  t.mock.method(console, 'warn', entry => warnings.push(JSON.parse(entry)));
+  const f = await fixture({
+    env: { ...qwenEnv, ...recordingEnv, VOICE_MODEL_LOGS: 'true', VOICE_LOG_DISPATCH: 'true' },
+    fetchImpl: async (url, init) => {
+      if (url.includes('/outbox_event?')) rows.push(JSON.parse(init.body).id);
+      if (url.startsWith('http://metadata.google.internal/')) {
+        await once(init.signal, 'abort');
+        throw init.signal.reason;
+      }
+      return { ok: true };
+    },
+  });
+  try {
+    const call = await f.open((await f.reserve()).data.ticket);
+    call.client.send(JSON.stringify({ type: 'hangup' }));
+    await waitFor(() => call.events.some(e => e.type === 'relay.ended'));
+    assert.equal(f.providers[0].readyState, 3);
+    assert.deepEqual(warnings, []);
+    await call.closed;
+    assert.equal(rows.length, 1);
+    assert.deepEqual(warnings, [{ event: 'voice_dispatch_deferred', id: rows[0] }]);
+  } finally { await f.close(); }
+});
+
+test('a slow Agent cannot hold the call, next connection or socket open', { timeout: 12000 }, async t => {
+  const db = deferred(), release = deferred(), warnings = [], summaries = [];
+  let requests = 0;
+  t.mock.method(console, 'warn', entry => warnings.push(JSON.parse(entry).event));
+  const agent = createServer(async (req, res) => {
+    requests++;
+    assert.equal(req.headers['x-model-log-identity'], 'test-identity');
+    assert.equal(req.method, 'POST');
+    for await (const chunk of req) assert.equal(chunk.length, 0);
+    await release.promise;
+    res.writeHead(204).end();
+  });
+  agent.listen(0, '127.0.0.1');
+  await once(agent, 'listening');
+  let received = 0;
+  t.mock.method(https, 'request', (_url, init) => {
+    const outgoing = request('http://127.0.0.1:' + agent.address().port, init);
+    outgoing.once('response', () => { received++; });
+    return outgoing;
+  });
+  const f = await fixture({
+    env: { ...qwenEnv, ...recordingEnv, VOICE_MODEL_LOGS: 'true', VOICE_LOG_DISPATCH: 'true' },
+    fetchImpl: async (url, init) => {
+      if (url.includes('/outbox_event?')) {
+        summaries.push(JSON.parse(init.body).id);
+        await db.promise;
+      }
+      if (url.startsWith('http://metadata.google.internal/')) return { ok: true, text: async () => 'test-identity' };
+      return { ok: true };
+    },
+  });
+  try {
+    const first = await f.open((await f.reserve()).data.ticket);
+    first.client.send(JSON.stringify({ type: 'hangup' }));
+    await waitFor(() => first.events.some(e => e.type === 'relay.ended'));
+    assert.equal(f.providers[0].readyState, 3);
+    assert.equal(requests, 0, 'never signal an uncommitted row');
+    const second = await f.open((await f.reserve()).data.ticket);
+    assert.ok(second.events.some(e => e.setupComplete));
+    db.resolve();
+    second.client.send(JSON.stringify({ type: 'hangup' }));
+    await waitFor(() => first.client.readyState === 3 && second.client.readyState === 3 && requests === 2);
+    assert.equal(new Set(summaries).size, 2);
+    for (const call of [first, second]) {
+      assert.deepEqual(call.events.filter(e => e.type?.startsWith('relay.')).map(e => e.type),
+        ['relay.ended', 'relay.closed']);
+    }
+    await pause(4600);
+    assert.equal(received, 0);
+    release.resolve();
+    await waitFor(() => received === 2);
+    assert.deepEqual(warnings, []);
+  } finally {
+    db.resolve(); release.resolve();
+    await f.close();
+    agent.closeAllConnections(); agent.close();
+  }
 });
 
 for (const scenario of ['complete', 'interrupted', 'google']) {

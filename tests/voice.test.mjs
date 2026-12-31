@@ -506,9 +506,12 @@ test('a call whose line was taken by a newer caller ends and says so', async () 
   const h = relayHarness();
   try {
     await h.session.start(); h.socket.onopen(); h.session.handle({ setupComplete: {} });
-    h.session.handle({ type: 'relay.closed', reason: 'replaced' });
+    h.session.handle({ type: 'relay.ended', reason: 'replaced' });
     assert.equal(h.events.at(-1).status, 'ended');
     assert.match(h.events.at(-1).error, /answered a newer call/);
+    const count = h.events.length;
+    h.session.handle({ type: 'relay.closed', reason: 'replaced' });
+    assert.equal(h.events.length, count);
     assert.equal(h.audio.closes, 1);
   } finally { h.session.close(); }
 });

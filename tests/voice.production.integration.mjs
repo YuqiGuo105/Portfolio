@@ -19,12 +19,14 @@ const marker = await open(markerPath, 'wx', 0o600);
 await marker.close();
 
 let socket, timer, hangupTimer, sent = false, ended = false;
+let hangupAt, endAckMs, closeReceiptMs;
 let setup = false, greeting = '', userText = '', answer = '', outputSeconds = 0, conversationId = '', reason = '';
 const controller = new AbortController();
 const send = value => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value)); };
 const hangup = () => {
   if (ended) return;
   ended = true;
+  hangupAt = performance.now();
   controller.abort();
   send({ type: 'hangup' });
   hangupTimer = setTimeout(() => socket?.terminate(), 6500);
@@ -55,7 +57,11 @@ try {
       try {
         const event = JSON.parse(raw.toString());
         if (event.setupComplete) setup = true;
-        if (event.type === 'relay.closed') { reason = event.reason; conversationId = event.conversationId || ''; }
+        if (event.type === 'relay.ended') endAckMs = Math.round(performance.now() - hangupAt);
+        if (event.type === 'relay.closed') {
+          closeReceiptMs = Math.round(performance.now() - hangupAt);
+          reason = event.reason; conversationId = event.conversationId || '';
+        }
         const content = event.serverContent;
         userText += content?.inputTranscription?.text || '';
         if (sent) answer += content?.outputTranscription?.text || '';
@@ -79,6 +85,8 @@ try {
     });
   });
   await finished;
+  const socketClosedMs = Math.round(performance.now() - hangupAt);
+  assert.ok(Number.isFinite(endAckMs) && endAckMs <= closeReceiptMs, 'Relay must acknowledge hangup before flush');
   assert.ok(setup, 'Provider must become ready.');
   assert.match(greeting, /Mr\.?\s*Pot/i);
   assert.ok(userText.trim(), 'Synthetic speech must be recognized.');
@@ -87,7 +95,8 @@ try {
   assert.ok(outputSeconds > 0, 'Provider must return real PCM audio.');
   assert.equal(reason, 'client_hangup');
   assert.match(conversationId, /^[a-f0-9-]{36}$/);
-  console.log(JSON.stringify({ passed: true, setup, greeting, userText, answer, outputSeconds, conversationId, reason }));
+  console.log(JSON.stringify({ passed: true, setup, greeting, userText, answer, outputSeconds, conversationId, reason,
+    endAckMs, closeReceiptMs, socketClosedMs }));
 } catch (error) {
   console.error(JSON.stringify({ passed: false, error: error.message, setup, reason, greeting, userText, answer, outputSeconds }));
   process.exitCode = 1;

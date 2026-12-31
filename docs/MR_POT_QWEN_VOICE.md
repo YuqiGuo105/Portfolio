@@ -136,7 +136,14 @@ are explicitly configured as 16 kHz input and 24 kHz output.
 | `NEXT_PUBLIC_VOICE_DEFAULT_PROVIDER=qwen` | Use the local Qwen protocol in development; production uses the server-selected relay provider |
 | `VOICE_RECORD_TRANSCRIPTS=true` | Save provider text to the existing private conversation database; requires server-side Supabase credentials |
 | `VOICE_MODEL_LOGS=true` | Write one metadata-only model call to the private outbox on close. Requires server-side Supabase credentials. Independent of transcript retention. |
-| `VOICE_LOG_DISPATCH=true` | After the insert, notify the production Agent with a Google workload ID token. Sends no conversation body and needs no new secret. A missed notification is recovered by the worker. |
+| `VOICE_LOG_DISPATCH=true` | After the insert, notify the production Agent with a Google workload ID token. No conversation body or new secret. A missed notification is recovered by the worker. |
+
+The relay stops the provider and sends `relay.ended` before storage. The
+existing `relay.closed` closes out the bounded transcript/outbox flush. Only the
+outbound notification write (up to 1.5 s) is part of that flush, never the
+Agent's response. `voice_dispatch_deferred` means a handoff failed, whereas
+`voice_dispatch_rejected` and `voice_dispatch_unconfirmed` describe a later
+HTTP rejection or missing response. Only the outbox receipts prove delivery.
 
 Once live verification succeeds, explicitly enable the approved runtime and run
 `node --env-file=.env.voice-qwen.local scripts/dev-voice.mjs` on an unused

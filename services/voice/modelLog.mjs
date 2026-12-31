@@ -1,21 +1,44 @@
 import { randomUUID } from 'node:crypto';
+import https from 'node:https';
 
 // Only the Agent may receive this workload identity. Never take a URL or ID from a caller.
 const dispatch = 'https://portfolio-agent-service-y45c2mnbja-uc.a.run.app/internal/model-logs/dispatch';
 async function notifyAgent(fetchImpl, id) {
-  const signal = AbortSignal.timeout(4200);
+  // Keep request-scoped CPU only through the outbound write. 'finish' is a
+  // transport handoff, not proof of delivery; the Agent owns both receipts.
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 1500);
   try {
     const metadata = await fetchImpl('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience='
-      + encodeURIComponent(dispatch), { headers: { 'Metadata-Flavor': 'Google' }, redirect: 'error', signal });
+      + encodeURIComponent(dispatch), { headers: { 'Metadata-Flavor': 'Google' }, redirect: 'error', signal: controller.signal });
     if (!metadata.ok) throw new Error();
     const identity = (await metadata.text()).trim();
     if (!identity) throw new Error();
-    const result = await fetchImpl(dispatch, { method: 'POST', redirect: 'error', signal,
-      headers: { 'X-Model-Log-Identity': identity } });
-    if (result.status === 204) return;
-    await result.body?.cancel();
-  } catch { /* The durable row remains eligible for the scheduled worker. */ }
-  console.warn(JSON.stringify({ event: 'voice_dispatch_deferred', id }));
+    await new Promise((resolve, reject) => {
+      // A dedicated socket never follows redirects or holds up another call.
+      const req = https.request(dispatch, { method: 'POST', agent: false, signal: controller.signal,
+        headers: { 'X-Model-Log-Identity': identity } });
+      let sent = false;
+      req.once('finish', () => { sent = true; resolve(); });
+      req.once('error', error => {
+        if (!sent) reject(error);
+        else console.warn(JSON.stringify({ event: 'voice_dispatch_unconfirmed', id }));
+      });
+      req.once('response', res => {
+        res.resume();
+        if (res.statusCode !== 204) {
+          console.warn(JSON.stringify({ event: 'voice_dispatch_rejected', id, status: res.statusCode }));
+        }
+      });
+      req.setTimeout(30000, () => req.destroy(new Error('No dispatch receipt')));
+      req.end();
+    });
+  } catch {
+    // The durable row is still eligible for the scheduled worker.
+    console.warn(JSON.stringify({ event: 'voice_dispatch_deferred', id }));
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 // Exactly one call summary, never a copy of the ticket, audio, page, or transcript.
